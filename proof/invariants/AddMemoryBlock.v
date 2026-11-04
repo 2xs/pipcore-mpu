@@ -13626,6 +13626,31 @@ getFreeSlotsListRec n1 (firstfreeslot pd2entry) s12 nbleft =
     (* END PDTsAreParts *)
   }
 
+  assert(deadPDTAddrs s).
+  { (* BEGIN deadPDTAddrs s *)
+    assert(Hcons0: deadPDTAddrs s10) by (unfold insertConsist in *; intuition).
+    intros pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag HbeqChildStart
+      HaddrIn. rewrite HgetPartsEqs10 in *.
+    assert(isPDT pdparent s10) by (apply partitionsArePDT; trivial; unfold insertConsist in *; intuition).
+    rewrite HgetMappedBEq in HblockMapped; trivial. rewrite HgetChildrenEq in HchildIsChild; trivial.
+    assert(isPDT child s10) by (apply childrenArePDT with pdparent; trivial; unfold insertConsist in *; intuition).
+    rewrite HsEq11 in HaddrIn. rewrite Hs11 in HaddrIn. rewrite HsEq11 in Hstart. rewrite Hs11 in Hstart.
+    simpl in HaddrIn. unfold bentryStartAddr in *. simpl in Hstart. rewrite beqAddrTrue in *.
+    destruct (beqAddr sh1eaddr block) eqn:HbeqSh1Block; try(exfalso; congruence).
+    rewrite <-beqAddrFalse in *. do 2 (rewrite removeDupIdentity in *; auto). unfold sh1entryPDflag in *.
+    rewrite <-HSHEs10Eq in *. rewrite HsEq11 in HPDflag. rewrite Hs11 in HPDflag. simpl in HPDflag.
+    rewrite beqAddrTrue in *. destruct (beqAddr sh1eaddr (CPaddr (block + sh1offset))) eqn:HbeqSh1s.
+    {
+      rewrite HlookupSh1s0 in *. simpl in HPDflag. rewrite Hsh1entry0 in HPDflag. simpl in HPDflag.
+      exfalso; congruence.
+    }
+    rewrite <-beqAddrFalse in *. do 2 (rewrite removeDupIdentity in *; auto).
+    specialize(Hcons0 pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag
+      HbeqChildStart HaddrIn). unfold getUsedPaddr. rewrite HgetConfigEq; trivial.
+    rewrite HgetMappedPEq; assumption.
+    (* END deadPDTAddrs *)
+  }
+
   assert(childLocMappedInChild s).
   { (* BEGIN childLocMappedInChild s *)
     assert(Hbentry6 : bentry6 =

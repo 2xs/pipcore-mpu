@@ -1281,6 +1281,23 @@ assert(PDTsAreParts newS).
   (* END PDTsAreParts *)
 }
 
+assert(deadPDTAddrs newS).
+{ (* BEGIN deadPDTAddrs newS *)
+  assert(Hcons0: deadPDTAddrs s) by intuition.
+  intros pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag HbeqChildStart
+    HaddrIn. rewrite HgetPartsEq in *. rewrite HgetMappedBEq in *; trivial. rewrite HgetChildrenEq in *; trivial.
+  assert(In child (getPartitions multiplexer s)).
+  { apply childrenPartitionInPartitionList with pdparent; trivial; intuition. }
+  assert(isPDT child s) by (apply childrenArePDT with pdparent; trivial; intuition). unfold bentryStartAddr in *.
+  unfold sh1entryPDflag in *. simpl in *. destruct (beqAddr pdpart block) eqn:HbeqPdBlock; try(exfalso; congruence).
+  destruct (beqAddr pdpart (CPaddr (block + sh1offset))) eqn:HbeqPdSh1; try(exfalso; congruence).
+  rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+  specialize(Hcons0 pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag
+    HbeqChildStart HaddrIn). unfold getUsedPaddr. rewrite HgetMappedPEq; trivial.
+  rewrite HgetConfigPEq; assumption.
+  (* END deadPDTAddrs *)
+}
+
 assert(noDupMappedPaddrList newS).
 { (* BEGIN noDupMappedPaddrList newS *)
   assert(Hcons0: noDupMappedPaddrList s) by intuition. intros partition HpartIsPart. rewrite HgetPartsEq in *.

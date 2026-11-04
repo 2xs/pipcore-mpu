@@ -836,6 +836,20 @@ In pdparent (getPartitions multiplexer s)
 Definition PDTsAreParts s :=
 forall part, isPDT part s -> In part (getPartitions multiplexer s).
 
+(*26/10/2026: trying to prove sharedBlockPointsToChild in deletePartition, need to prove that no address in the
+  deleted block was used in any child partition, but getConfigPaddr takes only a part of the addresses. Here we
+  say that the dead addesses, which are in a PDT block but not in the useful part, are not used in the children*)
+Definition deadPDTAddrs s :=
+forall pdparent child block startaddr addr,
+In pdparent (getPartitions multiplexer s)
+-> In child (getChildren pdparent s)
+-> In block (getMappedBlocks pdparent s)
+-> bentryStartAddr block startaddr s
+-> sh1entryPDflag (CPaddr (block+sh1offset)) true s
+-> child <> startaddr
+-> In addr (getAllPaddrAux [block] s)
+-> ~In addr (getUsedPaddr child s).
+
 Definition consInitStruct s :=
 nullAddrExists s
 /\ wellFormedFstShadowIfBlockEntry s
@@ -893,7 +907,8 @@ nullAddrExists s
 /\ usedPaddrAreShared s
 /\ indexIsDistFromKern s
 /\ blockAndNextInSameBlock s
-/\ PDTsAreParts s.
+/\ PDTsAreParts s
+/\ deadPDTAddrs s.
 
 (** ** First batch of consistency properties *)
 Definition consistency1 s :=
@@ -957,7 +972,8 @@ nbPrepareIsNbKern s
 /\ usedPaddrAreShared s
 /\ indexIsDistFromKern s
 /\ blockAndNextInSameBlock s
-/\ PDTsAreParts s.
+/\ PDTsAreParts s
+/\ deadPDTAddrs s.
 
 (** ** Second batch of consistency properties *)
 Definition consistency2 s :=

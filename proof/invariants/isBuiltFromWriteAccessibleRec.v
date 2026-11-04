@@ -7331,6 +7331,184 @@ revert buildPart parentsList s0. induction statesList; simpl; intros buildPart p
   rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
 Qed.
 
+Lemma deadPDTAddrsPreservedIsBuilt s s1 s0 pdAddr pdentry1 blockInParentPartitionAddr bentry newMPU flag:
+deadPDTAddrs s0
+-> PDTIfPDFlag s0
+-> multiplexerIsPDT s0
+-> wellFormedFstShadowIfBlockEntry s0
+-> noDupPartitionTree s0
+-> lookup pdAddr (memory s0) beqAddr = Some (PDT pdentry1)
+-> lookup blockInParentPartitionAddr (memory s0) beqAddr = Some (BE bentry)
+-> (false = checkChild blockInParentPartitionAddr s0 (CPaddr (blockInParentPartitionAddr + sh1offset))
+    \/ flag = false)
+-> (s = s1
+    \/
+     s =
+     {|
+       currentPartition := currentPartition s1;
+       memory :=
+         add pdAddr
+           (PDT
+              {|
+                structure := structure pdentry1;
+                firstfreeslot := firstfreeslot pdentry1;
+                nbfreeslots := nbfreeslots pdentry1;
+                nbprepare := nbprepare pdentry1;
+                parent := ADT.parent pdentry1;
+                MPU := newMPU;
+                vidtAddr := vidtAddr pdentry1
+              |}) (memory s1) beqAddr
+     |})
+-> s1 =
+      {|
+        currentPartition := currentPartition s0;
+        memory :=
+          add blockInParentPartitionAddr
+            (BE
+               (CBlockEntry (read bentry) (write bentry) (exec bentry) (present bentry) flag
+                  (blockindex bentry) (blockrange bentry))) (memory s0) beqAddr
+      |}
+-> deadPDTAddrs s.
+Proof.
+intros HdeadPDT HPDTIfPDFlag HmultIsPDT Hwell HnoDupTree HlookupPd HlookupBlockP HflagOr HpropsOr Hs1 pdparent
+  child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag HbeqChildStart HaddrIn.
+assert(HgetPartsEq: getPartitions multiplexer s = getPartitions multiplexer s0).
+{ revert HpropsOr Hs1. apply getPartitionsEqIsBuilt; auto. }
+destruct (beqAddr blockInParentPartitionAddr pdAddr) eqn:HbeqBlockPdAddr.
+{
+  rewrite <-DTL.beqAddrTrue in HbeqBlockPdAddr. rewrite HbeqBlockPdAddr in *. exfalso; congruence.
+}
+assert(HlookupPds1: lookup pdAddr (memory s1) beqAddr = Some (PDT pdentry1)).
+{
+  rewrite Hs1. simpl. rewrite HbeqBlockPdAddr. rewrite <-beqAddrFalse in HbeqBlockPdAddr.
+  rewrite removeDupIdentity; auto.
+}
+rewrite HgetPartsEq in *. assert(HgetMappedEq: forall partition, isPDT partition s0
+  -> getMappedBlocks partition s = getMappedBlocks partition s0).
+{ intros partition HpartBIsPDT. revert HpropsOr Hs1. apply getMappedBlocksEqIsBuilt; auto. }
+assert(isPDT pdparent s0) by (apply partitionsArePDT; trivial).
+rewrite HgetMappedEq in *; trivial. assert(HgetChildrenEq: getChildren pdparent s = getChildren pdparent s0).
+{ revert HpropsOr Hs1. apply getChildrenEqIsBuilt; trivial. }
+rewrite HgetChildrenEq in *.
+assert(Hblocks0: bentryStartAddr block startaddr s0 /\ In addr (getAllPaddrAux [block] s0)).
+{
+  assert(Hblocks1: bentryStartAddr block startaddr s1 /\ In addr (getAllPaddrAux [block] s1)).
+  {
+    destruct HpropsOr as [Heq | Hs]; try(subst s; split; assumption). unfold bentryStartAddr in *.
+    rewrite Hs in HaddrIn. rewrite Hs in Hstart. simpl in *.
+    destruct (beqAddr pdAddr block) eqn:HbeqPdBlock; try(exfalso; congruence).
+    rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+  }
+  destruct Hblocks1 as (Hstarts1 & HaddrIns1). rewrite Hs1 in HaddrIns1. unfold bentryStartAddr in *.
+  rewrite Hs1 in Hstarts1. simpl in *. destruct (beqAddr blockInParentPartitionAddr block) eqn:HbeqBlocks.
+  - rewrite <-DTL.beqAddrTrue in HbeqBlocks. subst block. rewrite HlookupBlockP. unfold CBlockEntry in Hstarts1.
+    assert(blockindex bentry < kernelStructureEntriesNb) by (apply Hidx). unfold CBlockEntry in HaddrIns1.
+    destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia). auto.
+  - rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+}
+destruct Hblocks0 as (Hstarts0 & HaddrIns0).
+assert(HPDflags0: sh1entryPDflag (CPaddr (block + sh1offset)) true s0).
+{
+  assert(HPDflags1: sh1entryPDflag (CPaddr (block + sh1offset)) true s1).
+  {
+    destruct HpropsOr as [Heq | Hs]; subst s; try(assumption). unfold sh1entryPDflag in *. simpl in *.
+    destruct (beqAddr pdAddr (CPaddr (block + sh1offset))) eqn:HbeqPdSh1; try(exfalso; congruence).
+    rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in HPDflag; auto.
+  }
+  unfold sh1entryPDflag in *. rewrite Hs1 in HPDflags1. simpl in *.
+  destruct (beqAddr blockInParentPartitionAddr (CPaddr (block + sh1offset))) eqn:HbeqBPSh1; try(exfalso; congruence).
+  rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+}
+specialize(HdeadPDT pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstarts0 HPDflags0
+  HbeqChildStart HaddrIns0). unfold getUsedPaddr in *. assert(isPDT child s0).
+{ apply childrenArePDT with pdparent; trivial. }
+assert(HgetConfigEq: getConfigPaddr child s = getConfigPaddr child s0).
+{ revert HpropsOr Hs1. apply getConfigPaddrEqIsBuilt; trivial. unfold isBE. rewrite HlookupBlockP. trivial. }
+rewrite HgetConfigEq. assert(HgetMappedPEq: forall partition, isPDT partition s0
+  -> getMappedPaddr partition s = getMappedPaddr partition s0).
+{ intros partition HpartBIsPDT. revert HpropsOr Hs1. apply getMappedPaddrEqIsBuilt; auto. }
+rewrite HgetMappedPEq in *; assumption.
+Qed.
+
+Lemma deadPDTAddrsPreservedIsBuiltRec s s0 statesList parentsList buildPart startaddr endaddr flag:
+multiplexerIsPDT s0
+-> wellFormedFstShadowIfBlockEntry s0
+-> noDupPartitionTree s0
+-> PDTIfPDFlag s0
+-> deadPDTAddrs s0
+-> (~isPDT startaddr s0 \/ flag = false)
+-> isBuiltFromWriteAccessibleRec s0 s statesList parentsList buildPart startaddr endaddr flag
+-> deadPDTAddrs s.
+Proof.
+revert buildPart parentsList s0. induction statesList; simpl; intros buildPart parentsList s0
+  HmultIsPDT HwellSh1 HnoDupTree HPDTIfPDFlag HPDTNotInConfig HflagProps HisBuilt.
+- destruct HisBuilt as [_ Hss0Eq]. subst s. intuition.
+- destruct HisBuilt as [pdAddr (newPdEntriesList & (HparentsList & (realMPU & (pdentry0 & pdentry1 &
+                      (blockInParentPartitionAddr & (bentry & (newBentry & (s1 & (Hs1 & (HpropsOr
+                       & (HnewB & (HlookupBlocks0 & HlookupBlocks1 & HPFlag & HblockStart & HblockEnd &
+                       HpdIsPart & HblockIsMapped & HlookupParentsInit & HlookupParents1 & HlookupAncestorsInit &
+                       HlookupAncestors1 & Hancestor & HbaseNotRoot & HisBuilt))))))))))))].
+  assert(HflagPropsB: false = checkChild blockInParentPartitionAddr s0 (CPaddr (blockInParentPartitionAddr+sh1offset))
+    \/ flag = false).
+  {
+    destruct HflagProps as [HstartNotPDT | HflagFalse]; auto. left.
+    destruct (checkChild blockInParentPartitionAddr s0 (CPaddr (blockInParentPartitionAddr+sh1offset)))
+      eqn:HcheckChild; trivial. exfalso.
+    assert(Hchild: true = checkChild blockInParentPartitionAddr s0 (CPaddr (blockInParentPartitionAddr+sh1offset))
+      /\ sh1entryAddr blockInParentPartitionAddr (CPaddr (blockInParentPartitionAddr+sh1offset)) s0).
+    { split; auto. unfold sh1entryAddr. rewrite HlookupBlocks0. reflexivity. }
+    specialize(HPDTIfPDFlag blockInParentPartitionAddr (CPaddr (blockInParentPartitionAddr+sh1offset)) pdAddr
+      HpdIsPart HblockIsMapped Hchild). destruct HPDTIfPDFlag as (_ & _ & [startBis (HstartBis & HstartBIsPDT)]).
+    unfold bentryStartAddr in *. unfold entryPDT in *. rewrite HlookupBlocks0 in *. rewrite <-HblockStart in *.
+    subst startBis. contradict HstartNotPDT. unfold isPDT.
+    destruct (lookup startaddr (memory s0) beqAddr); try(congruence).
+    destruct v; try(congruence). trivial.
+  }
+  assert(HpropsA: deadPDTAddrs a).
+  {
+    apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdAddr pdentry1 blockInParentPartitionAddr bentry
+        (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) flag; trivial; intuition.
+  }
+  assert(multiplexerIsPDT a).
+  {
+    revert Hs1. apply multiplexerIsPDTPreservedIsBuilt with pdAddr pdentry1
+      (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial.
+    destruct HpropsOr as [Heq | (Ha & _)]; auto.
+  }
+  assert(wellFormedFstShadowIfBlockEntry a).
+  {
+    revert Hs1. apply wellFormedFstShadowIfBlockEntryPreservedIsBuilt with pdAddr pdentry1
+      (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial.
+    destruct HpropsOr as [Heq | (Ha & _)]; auto.
+  }
+  assert(HgetPartsEq: getPartitions multiplexer a = getPartitions multiplexer s0).
+  {
+    revert Hs1. apply getPartitionsEqIsBuilt with pdAddr pdentry1
+      (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial.
+    destruct HpropsOr as [Heq | (Ha & _)]; auto.
+  }
+  assert(noDupPartitionTree a).
+  { unfold noDupPartitionTree. rewrite HgetPartsEq. assumption. }
+  assert(PDTIfPDFlag a).
+  {
+    revert Hs1. apply PDTIfPDFlagPreservedIsBuilt with pdAddr pdentry1
+      (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial.
+    destruct HpropsOr as [Heq | (Ha & _)]; auto.
+  }
+  apply IHstatesList with pdAddr newPdEntriesList a; trivial.
+  destruct HflagProps as [HstartNotPDT | HflagFalse]; auto. left. contradict HstartNotPDT.
+  assert(HstartNotPDTs1: isPDT startaddr s1).
+  {
+    destruct HpropsOr as [Heq | (Ha & _)]; try(subst a; assumption). unfold isPDT in *. rewrite Ha in HstartNotPDT.
+    simpl in *. destruct (beqAddr pdAddr startaddr) eqn:HbeqPdStart.
+    - rewrite <-DTL.beqAddrTrue in HbeqPdStart. subst startaddr. rewrite HlookupAncestors1. trivial.
+    - rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+  }
+  unfold isPDT in *. rewrite Hs1 in HstartNotPDTs1. simpl in *.
+  destruct (beqAddr blockInParentPartitionAddr startaddr) eqn:HbeqBlockStart; try(exfalso; congruence).
+  rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+Qed.
+
 (** General properties on important tools **)
 
 Lemma lookupBENotPresEqWriteAccess addr startaddr endaddr statesList initState parentsList pdparent flag s:

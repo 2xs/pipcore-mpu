@@ -22,7 +22,7 @@
 (*  that may mean  that it is complicated to manipulate,  and  that  also      *)
 (*  therefore means  that it is reserved for developers  and  experienced      *)
 (*  professionals having in-depth computer knowledge. Users are therefore      *)
-(*  encouraged to load and test the software's suitability as regards their    *) 
+(*  encouraged to load and test the software's suitability as regards their    *)
 (*  requirements in conditions enabling the security of their systems and/or   *)
 (*  data to be ensured and,  more generally, to use and operate it in the      *)
 (*  same conditions as regards security.                                       *)
@@ -3671,6 +3671,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
            (* END PDTsAreParts s *)
          }
 
+         assert(deadPDTAddrs s1).
+         { (* BEGIN deadPDTAddrs s1 *)
+           apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent blockInParentPartitionAddr
+                bentry
+                (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) flag; unfold consistency1 in *;
+                intuition.
+           (* END deadPDTAddrs s *)
+         }
+
          unfold consistency1. intuition.
        }
 
@@ -5471,6 +5480,14 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                    (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial;
                    unfold consistency1 in *; intuition.
                (* END PDTsAreParts s *)
+             }
+
+             assert(deadPDTAddrs s).
+             { (* BEGIN deadPDTAddrs s *)
+               revert Hs1. apply deadPDTAddrsPreservedIsBuilt with pdparent pdentryParent
+                   (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial;
+                   unfold consistency1 in *; intuition.
+               (* END deadPDTAddrs s *)
              }
 
              unfold consistency1. intuition.
@@ -9823,6 +9840,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 intuition.
            (* END PDTsAreParts s *)
          }
+
+         assert(deadPDTAddrs s1).
+         { (* BEGIN deadPDTAddrs s1 *)
+           apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent blockInParentPartitionAddr
+                bentry
+                (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) flag; unfold consistency1 in *;
+                intuition.
+           (* END deadPDTAddrs s *)
+         }
          unfold consistency1. intuition.
        }
 
@@ -11604,6 +11630,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) flag; trivial;
                   unfold consistency1 in *; intuition.
                (* END PDTsAreParts s *)
+             }
+
+             assert(deadPDTAddrs s).
+             { (* BEGIN deadPDTAddrs s *)
+               apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent
+                  blockInParentPartitionAddr bentry
+                  (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) flag; trivial;
+                  unfold consistency1 in *; intuition.
+               (* END deadPDTAddrs s *)
              }
 
              unfold consistency1. intuition.
@@ -16104,6 +16139,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
            (* END PDTsAreParts s *)
          }
 
+         assert(deadPDTAddrs s1).
+         { (* BEGIN deadPDTAddrs s1 *)
+           apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent blockInParentPartitionAddr
+            bentry
+            (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; unfold consInitStruct in *;
+            intuition.
+           (* END deadPDTAddrs s *)
+         }
+
          unfold consInitStruct. intuition.
        }
 
@@ -17980,6 +18024,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; trivial;
                   unfold consInitStruct in *; intuition.
                (* END PDTsAreParts *)
+             }
+
+             assert(deadPDTAddrs s).
+             { (* BEGIN deadPDTAddrs s *)
+               apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent
+                  blockInParentPartitionAddr bentry
+                  (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; trivial;
+                  unfold consInitStruct in *; intuition.
+               (* END deadPDTAddrs *)
              }
 
              unfold consInitStruct. intuition.
@@ -22770,6 +22823,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
            (* END PDTsAreParts s *)
          }
 
+         assert(deadPDTAddrs s1).
+         { (* BEGIN deadPDTAddrs s1 *)
+           apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent blockInParentPartitionAddr
+              bentry
+              (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; unfold consistency1 in *;
+              intuition.
+           (* END deadPDTAddrs s *)
+         }
+
          unfold consistency1. intuition.
        }
 
@@ -24650,6 +24712,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; trivial;
                   unfold consistency1 in *; intuition.
                (* END PDTsAreParts s *)
+             }
+
+             assert(deadPDTAddrs s).
+             { (* BEGIN deadPDTAddrs s *)
+               apply deadPDTAddrsPreservedIsBuilt with s1 s0 pdparent pdentryParent
+                  blockInParentPartitionAddr bentry
+                  (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; trivial;
+                  unfold consistency1 in *; intuition.
+               (* END deadPDTAddrs s *)
              }
 
              unfold consistency1. intuition.

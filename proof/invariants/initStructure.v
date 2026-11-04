@@ -1968,6 +1968,18 @@ apply Bool.negb_false_iff in HnegErased. eapply bindRev.
       (* END PDTsAreParts *)
     }
 
+    assert(deadPDTAddrs s).
+    { (* BEGIN deadPDTAddrs s *)
+      assert(Hcons0: deadPDTAddrs s0) by intuition. intros pdparent child block startaddr addr HparentIsPart
+        HchildIsChild HblockMapped Hstart HPDflag HbeqChildStart HaddrIn. unfold bentryStartAddr in *.
+      rewrite getPartitionsEqLookup with (s0 := s0) in HparentIsPart; trivial. unfold sh1entryPDflag in *.
+      rewrite getChildrenEqLookup with (s0 := s0) in HchildIsChild; trivial. simpl in HaddrIn.
+      rewrite getMappedBlocksEqLookup with (s0 := s0) in HblockMapped; trivial. rewrite HlookupsEq in *.
+      specialize(Hcons0 pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag
+        HbeqChildStart HaddrIn). rewrite getUsedPaddrEqLookup with (s0 := s0); assumption.
+      (* END deadPDTAddrs *)
+    }
+
     intuition.
   }
   split.
@@ -5683,6 +5695,50 @@ assert(PDTsAreParts s).
   intros part HpartIsPDT. unfold isPDT in *. rewrite HpdsArePDT in HpartIsPDT; trivial.
   specialize(Hcons0 part HpartIsPDT). rewrite HgetPartsEq. assumption.
   (* END PDTsAreParts *)
+}
+
+assert(deadPDTAddrs s).
+{ (* BEGIN deadPDTAddrs s *)
+  assert(Hcons0: deadPDTAddrs s0) by (unfold consistency in *; unfold consistency1 in *; intuition).
+  intros pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag HbeqChildStart
+    HaddrIn. simpl in HaddrIn. rewrite HgetPartsEq in *. assert(HpartIsPDT: isPDT pdparent s0).
+  { apply partitionsArePDT; trivial; unfold consistency in *; unfold consistency1 in *; intuition. }
+  rewrite HgetMappedEq in *; trivial. unfold bentryStartAddr in *. assert(HPBIsBE: isBE block s).
+  {
+    unfold isBE. destruct (lookup block (memory s) beqAddr); try(congruence). destruct v; try(congruence). trivial.
+  }
+  assert(HlookupBlockEq: lookup block (memory s) beqAddr = lookup block (memory s1) beqAddr).
+  { apply HblocksAreBEss1; assumption. }
+  unfold isBE in *. rewrite HlookupBlockEq in *.
+  assert(HlookupBlockEqs1s0: lookup block (memory s1) beqAddr = lookup block (memory s0) beqAddr).
+  {
+    apply Hlookups1s0Eq. intros kernIdx HlebIdxStructNbM Hcontra.
+    assert(HblockInRange: In block (getAllPaddrBlock kernStart kernEnd)).
+    {
+      subst block. unfold CPaddr. cbn in HlebIdxStructNbM.
+      destruct (le_dec (kernStart + kernIdx) maxAddr); try(lia). apply getAllPaddrBlockIncl; simpl; lia.
+    }
+    apply HlookupNones0 in HblockInRange. apply mappedBlockIsBE in HblockMapped.
+    destruct HblockMapped as [bentry (Hlookup & _)]. congruence.
+  }
+  rewrite HlookupBlockEqs1s0 in *. unfold sh1entryPDflag in *.
+  assert(HlookupSh1Eq: lookup (CPaddr (block+sh1offset)) (memory s) beqAddr
+    = lookup (CPaddr (block+sh1offset)) (memory s0) beqAddr).
+  {
+    apply HlookupSomeEq. assert(Hsh1IsSHE: wellFormedFstShadowIfBlockEntry s0)
+      by (unfold consistency in *; unfold consistency1 in *; intuition). specialize(Hsh1IsSHE block HPBIsBE).
+    apply isSHELookupEq in Hsh1IsSHE. destruct Hsh1IsSHE as [sh1entry Hlookup]. exists (SHE sh1entry). assumption.
+  }
+  rewrite HlookupSh1Eq in *. rewrite HgetChildrenEq in *; trivial.
+  specialize(Hcons0 pdparent child block startaddr addr HparentIsPart HchildIsChild HblockMapped Hstart HPDflag
+    HbeqChildStart HaddrIn). unfold getUsedPaddr.
+  assert(In child (getPartitions multiplexer s0)).
+  {
+    apply childrenPartitionInPartitionList with pdparent; trivial; unfold consistency in *;
+      unfold consistency1 in *; intuition.
+  }
+  rewrite HgetMappedPaddrEq; trivial. rewrite HgetConfigPEq; assumption.
+  (* END deadPDTAddrs *)
 }
 
 assert(forall kernel, kernel <> kernStart
