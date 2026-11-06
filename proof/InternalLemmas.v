@@ -13498,7 +13498,6 @@ assert(HchildFilterEq : forall block, childFilter s' block = childFilter s0 bloc
 Qed.
 
 Lemma getChildrenEqBEPDflagNoChangePresentNoChange partition addr' newEntry bentry0 sh1entryaddr s0:
-isPDT partition s0 ->
 lookup addr' (memory s0) beqAddr = Some (BE bentry0) ->
 sh1entryAddr addr' sh1entryaddr s0 ->
 lookup sh1entryaddr (memory {|
@@ -13517,7 +13516,7 @@ Proof.
 set (s' :=   {|
 currentPartition := currentPartition s0;
 memory := _ |}).
-intros HPDTs0 HBEs0 Hsh1addrs0 Hsh1pdflags0
+intros HBEs0 Hsh1addrs0 Hsh1pdflags0
 HpresentEq HstartAddrEq.
 intros HNoDupKSEntriess0.
 unfold getChildren.
@@ -13527,16 +13526,13 @@ destruct (beqAddr addr' partition) eqn:beqpartaddr ; try(exfalso ; congruence).
 - (* addr' = partition *)
 	rewrite <- DTL.beqAddrTrue in beqpartaddr.
 	fold s'.
-	subst addr'.
-	unfold isPDT in *. unfold isBE in *.
-	destruct (lookup partition (memory s0) beqAddr) ; try(exfalso ; congruence).
-	destruct v ; try(exfalso ; congruence).
+	subst addr'. rewrite HBEs0. reflexivity.
 
 - (* addr' <> partition *)
 	rewrite <- beqAddrFalse in *.
-	repeat rewrite removeDupIdentity ; intuition.
-	destruct (lookup partition (memory s0) beqAddr) ; intuition.
-	destruct v ; intuition.
+	rewrite removeDupIdentity ; auto.
+	destruct (lookup partition (memory s0) beqAddr) ; trivial.
+	destruct v ; trivial.
 	fold s'.
 	assert(HKSEntriesEq : (getKSEntries partition s') = (getKSEntries partition s0)).
 	{
@@ -14954,7 +14950,6 @@ Qed.
 
 (* DUP *)
 Lemma getMappedPaddrEqBEPresentNoChangeStartNoChangeEndNoChangeEquivalence partition addr' newEntry bentry0 s0:
-isPDT partition s0 ->
 lookup addr' (memory s0) beqAddr = Some (BE bentry0) ->
 (present newEntry) = (present bentry0) ->
 (startAddr (blockrange newEntry)) = (startAddr (blockrange bentry0)) ->
@@ -14968,20 +14963,15 @@ Proof.
 set (s' :=   {|
 currentPartition := currentPartition s0;
 memory := _ |}).
-intros HPDTs0 Hlookupaddr's0 HpresentEq.
+intros Hlookupaddr's0 HpresentEq.
 intros HStartEq HendEq.
 unfold getMappedPaddr.
 unfold s'. simpl.
 
 destruct (beqAddr addr' partition) eqn:beqpartaddr ; try(exfalso ; congruence).
 - (* addr' = partition *)
-	rewrite <- DTL.beqAddrTrue in beqpartaddr.
-	fold s'.
-	subst addr'.
-	unfold isPDT in *.
-	destruct (lookup partition (memory s0) beqAddr) ; try(exfalso ; congruence).
-	destruct v ; try(exfalso ; congruence).
-
+	rewrite <- DTL.beqAddrTrue in beqpartaddr. unfold getMappedBlocks. unfold getKSEntries. simpl lookup.
+	subst addr'. rewrite beqAddrTrue. rewrite Hlookupaddr's0. reflexivity.
 - (* addr' <> partition *)
 	rewrite <- beqAddrFalse in *.
 	repeat rewrite removeDupIdentity ; intuition.
@@ -16420,7 +16410,6 @@ Qed.
 Lemma getPartitionsAuxEqPDT partition addr' newEntry pdentry0 s0 n:
 lookup addr' (memory s0) beqAddr = Some (PDT pdentry0) ->
 structure newEntry = structure pdentry0 ->
-PDTIfPDFlag s0 ->
 noDupPartitionTree s0
 -> In partition (getPartitions multiplexer s0)
 -> getPartitionsAux n partition {|
@@ -16437,7 +16426,7 @@ induction n.
 - intros.
 	unfold getPartitionsAux in *.
 	intuition.
-- intros partition Hlookupds0 HStructPtnIsKSs0 HPDTIfPDflags0 HnoDupTree HpartIsPart.
+- intros partition Hlookupds0 HStructPtnIsKSs0 HnoDupTree HpartIsPart.
 	unfold getPartitionsAux.
 	fold getPartitionsAux.
 	f_equal.
@@ -16449,11 +16438,6 @@ induction n.
 	rewrite flat_map_concat_map. rewrite flat_map_concat_map.
 	f_equal.
 	clear HChildrenEq.
-	assert(HchildrenArePDT : forall child, In child (getChildren partition s0) ->
-					isPDT child s0).
-	{ intros.
-		apply childrenArePDT with partition ; intuition.
-	}
   assert(HchildrenAreParts: forall child, In child (getChildren partition s0)
     -> In child (getPartitions multiplexer s0)).
   {
@@ -16469,7 +16453,6 @@ Qed.
 Lemma getPartitionsEqPDT partition addr' newEntry pdentry0 s0 :
 lookup addr' (memory s0) beqAddr = Some (PDT pdentry0) ->
 (structure newEntry) = (structure pdentry0) ->
-PDTIfPDFlag s0 ->
 noDupPartitionTree s0
 -> In partition (getPartitions multiplexer s0)
 -> getPartitions partition {|
@@ -16481,7 +16464,7 @@ Proof.
 set (s' :=   {|
 currentPartition := currentPartition s0;
 memory := _ |}).
-intros Hlookuppds0 HstructKSs0 HPDTIfPDflags0 HnoDupTree HpartIsPart.
+intros Hlookuppds0 HstructKSs0 HnoDupTree HpartIsPart.
 unfold getPartitions.
 assert(HPartitionsEq : (getPartitionsAux (maxAddr + 2) partition s') =
 													(getPartitionsAux (maxAddr + 2) partition s0)).
@@ -16658,9 +16641,7 @@ Qed.
 
 
 Lemma getPartitionsAuxEqBEPDflagNoChangePresentNoChangeStartNoChange partition addr' newEntry bentry0 sh1entryaddr s0 n :
-isPDT partition s0 ->
 lookup addr' (memory s0) beqAddr = Some (BE bentry0) ->
-PDTIfPDFlag s0 ->
 sh1entryAddr addr' sh1entryaddr s0 ->
 lookup sh1entryaddr (memory {|
 						currentPartition := currentPartition s0;
@@ -16697,11 +16678,6 @@ induction n.
 	rewrite flat_map_concat_map. rewrite flat_map_concat_map.
 	f_equal.
 	clear HChildrenEq.
-	assert(HchildrenArePDT : forall child, In child (getChildren partition s0) ->
-					isPDT child s0).
-	{ intros.
-		apply childrenArePDT with partition ; intuition.
-	}
   assert(HchildrenAreParts: forall child, In child (getChildren partition s0)
     -> In child (getPartitions multiplexer s0)).
   {
@@ -16715,9 +16691,7 @@ induction n.
 Qed.
 
 Lemma getPartitionsEqBEPDflagNoChangePresentNoChangeStartNoChange partition addr' newEntry bentry0 sh1entryaddr s0:
-isPDT partition s0 ->
 lookup addr' (memory s0) beqAddr = Some (BE bentry0) ->
-PDTIfPDFlag s0 ->
 sh1entryAddr addr' sh1entryaddr s0 ->
 lookup sh1entryaddr (memory {|
 						currentPartition := currentPartition s0;
@@ -16737,7 +16711,7 @@ Proof.
 set (s' :=   {|
 currentPartition := currentPartition s0;
 memory := _ |}).
-intros HPDTs0 Hlookupaddr's0 HPDTIfPDflags0 Hsh1addrs0 Hsh1Eq HpresentEq HstartAddrEq
+intros Hlookupaddr's0 Hsh1addrs0 Hsh1Eq HpresentEq HstartAddrEq
 HwellFormedSh1s0 HnoDupTree HpartIsPart.
 unfold getPartitions.
 

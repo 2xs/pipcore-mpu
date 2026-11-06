@@ -5841,4 +5841,3 @@ destruct (beqAddr part1 (parent pdentry2)) eqn:HbeqPart1Parent2.
   rewrite <-beqAddrFalse in *. destruct Hpart1IsAnc as [Hcontra | Hpart1IsAnc]; try(exfalso; congruence).
   apply completeParentsListRecN with succ; trivial; lia.
 Qed.
-
