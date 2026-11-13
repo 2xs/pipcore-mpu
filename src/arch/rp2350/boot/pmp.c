@@ -53,6 +53,7 @@
 
 #include "csr.h"
 #include "pmp.h"
+#include "stdio.h"
 
 /*! \brief Number of pmpcfg bytes packed into one pmpcfg CSR. */
 #define PMPCFG_REGIONS_PER_CSR 4
@@ -275,4 +276,49 @@ int pmp_configure_from_LUT(uint32_t *LUT)
 	fenceI();
 
 	return 0;
+}
+
+/*!
+ * \brief Names the A field of a pmpcfg byte.
+ * \param pmpcfg A configuration byte.
+ * \return A three-character mode name.
+ */
+static const char *pmpModeName(uint32_t pmpcfg)
+{
+	switch (pmpcfg & PMPCFG_A_MASK) {
+	case PMPCFG_A_OFF:
+		return "off ";
+	case PMPCFG_A_NA4:
+		return "na4 ";
+	case PMPCFG_A_NAPOT:
+		return "nap ";
+	default:
+		return "tor ";
+	}
+}
+
+void pmpDump(void)
+{
+	uint32_t index;
+
+	printf("PIP: PMP state (raw CSRs; pmpaddr readback is lossy)\n");
+
+	for (index = 0; index < PMP_WRITABLE_REGIONS_NB; index++) {
+		uint32_t pmpcfg = pmpReadConfig(index);
+
+		printf("     %lu: pmpaddr=0x%08lx pmpcfg=0x%02lx %s%c%c%c\n",
+		       (unsigned long) index,
+		       (unsigned long) pmpReadRegionAddress(index),
+		       (unsigned long) pmpcfg,
+		       pmpModeName(pmpcfg),
+		       (pmpcfg & PMPCFG_R) ? 'R' : '-',
+		       (pmpcfg & PMPCFG_W) ? 'W' : '-',
+		       (pmpcfg & PMPCFG_X) ? 'X' : '-');
+	}
+
+	/* The three hardwired entries, read rather than assumed. The header
+	 * says this reads 0x001f1f1f; anything else means regions 8 to 10 are
+	 * not what section 3's budget was built on. */
+	printf("     8-10 hardwired: pmpcfg2=0x%08lx\n",
+	       (unsigned long) CSR_READ(pmpcfg2));
 }

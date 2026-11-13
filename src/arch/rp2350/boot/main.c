@@ -66,6 +66,8 @@
 #include "maldefines.h"
 #include "memlayout.h"
 #include "pip_crt0_ctx_data.h"
+#include "pmp.h"
+#include "stdio.h"
 #include "trap_handler.h"
 #include "uart.h"
 
@@ -84,10 +86,26 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	init_uart();
 #endif // UART_DEBUG
 
+	/* The boot trace below is not decoration. Everything from here to the
+	 * mret in loadContext() runs in M-mode with no debugger available --
+	 * the installed OpenOCD's riscv target rejects -dap and so cannot
+	 * attach to the Hazard3 core -- and the next thing that speaks on its
+	 * own is the partition, once it is already running. Without these
+	 * lines a failure anywhere in malInit(), activate() or loadContext()
+	 * reaches the UART as exactly what a board that never booted produces:
+	 * nothing.
+	 *
+	 * Unguarded printf, like trap_handler.c and ecall_handler.c: stdio.c
+	 * compiles its backend out without UART_DEBUG, so these cost nothing
+	 * and need no #if of their own. */
+	printf("PIP: boot, uart up\n");
+
 	/* Initialize the root partition and the PMP. malInit() asserts that
 	 * the PMP is the one this port assumes and then installs the deny-all
 	 * background, in that order and for a reason -- see malinit.c. */
 	malInit();
+
+	printf("PIP: malInit done\n");
 
 	/* Retrieve the root partition descriptor structure. */
 	rootPartitionDescriptor = (PDTable_t *) getRootPartition();
@@ -156,5 +174,16 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	 * speculatively in a boot path that has no debugger on it yet.
 	 */
 	updateCurPartAndActivate(getRootPartition());
+
+	/* The last three values that decide where U-mode lands, and the PMP
+	 * that decides what it may touch once it gets there. activate() has
+	 * just loaded the root partition's LUT, so this is the state the mret
+	 * below runs under, not the state malInit() left behind. */
+	printf("PIP: entering U-mode: mepc=0x%08lx sp=0x%08lx a0=0x%08lx\n",
+	       (unsigned long) rootPartCtx.mepc,
+	       (unsigned long) contextReadRegister(&rootPartCtx, RV_REG_SP),
+	       (unsigned long) contextReadRegister(&rootPartCtx, RV_REG_A0));
+	pmpDump();
+
 	loadContext(&rootPartCtx);
 }

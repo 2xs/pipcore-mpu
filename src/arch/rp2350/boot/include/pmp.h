@@ -288,4 +288,26 @@ int pmpCheck(void);
  */
 int pmp_configure_from_LUT(uint32_t *LUT);
 
+/*!
+ * \fn void pmpDump(void)
+ * \brief Prints the PMP CSRs over the debug output.
+ *
+ * Prints pmpaddr and pmpcfg raw, one line per writable region, plus pmpcfg2
+ * for the hardwired regions 8 to 10. This is the PMP half of the ARM
+ * target's dump_mpu().
+ *
+ * It deliberately does not print a base and a size, and must not be "fixed"
+ * to. On this silicon pmpaddr reads back with bits 1:0 cleared while
+ * A = NAPOT -- measured at every size from 2^5 to 2^32 -- so feeding a
+ * readback to pmp_napot_base() or pmp_napot_log2size() decodes every region
+ * as a quarter of its real size. Matching honours the written value, so this
+ * is a readback artefact only, but a dump that decoded it would misreport
+ * every region exactly when a dump is being read to find out what went
+ * wrong. Those two helpers invert values being computed, never values read
+ * back.
+ *
+ * The permission and A bits are safe to decode: only pmpaddr is lossy.
+ */
+void pmpDump(void);
+
 #endif /* PMP_H */
