@@ -74,7 +74,7 @@ $(BUILD_DIR)/crt0.fae: $(BUILD_DIR)/crt0.elf
 $(BUILD_DIR)/crt0.elf: $(BUILD_DIR)/crt0.o link.$(TARGET).ld
 	$(LD) $(LDFLAGS) $< -o $@
 
-$(BUILD_DIR)/crt0.o: crt0.c | $(BUILD_DIR)
+$(BUILD_DIR)/crt0.o: crt0.$(TARGET).c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 realclean: clean

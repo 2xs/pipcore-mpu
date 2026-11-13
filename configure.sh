@@ -767,9 +767,16 @@ configure_global_variables() {
 			### machine flags only: the crt0 is a separate binary and
 			### must not inherit Pip's preprocessor definitions.
 
+			# Why medlow and not medany. The crt0 reads &__metadataOff
+			# as a binary-relative offset, which only works if the symbol's
+			# link-time value reaches the code as a literal. medlow emits
+			# 'li a5,8'; medany emits 'auipc a5,0x0; addi a5,a5,12', i.e.
+			# the runtime address, so bin_base + that lands near 2 * __root
+			# and the magic check reads garbage.
+
 			arch_crt0_cflags='-march=rv32imac_zicsr_zifencei'
 			arch_crt0_cflags="$arch_crt0_cflags"' -mabi=ilp32'
-			arch_crt0_cflags="$arch_crt0_cflags"' -mcmodel=medany'
+			arch_crt0_cflags="$arch_crt0_cflags"' -mcmodel=medlow'
 			arch_crt0_cflags="$arch_crt0_cflags"' -mno-relax'
 			arch_crt0_cflags="$arch_crt0_cflags"' -ffreestanding'
 
