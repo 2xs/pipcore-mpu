@@ -72,21 +72,6 @@ CFLAGS += -I $(BOOT_DIR)/include -I $(HERE)
 ASFLAGS := $(ARCH_ASFLAGS) -I $(BOOT_DIR)/include -I $(HERE)
 LDFLAGS := $(ARCH_LDFLAGS)
 
-# How to reach the board. Overridable, since none of this is configured by
-# ./configure.sh -- toolchain.mk knows about GDB but not about OpenOCD.
-OPENOCD        ?= openocd
-OPENOCD_IFACE  ?= interface/cmsis-dap.cfg
-OPENOCD_TARGET ?= target/rp2350.cfg
-ADAPTER_SPEED  ?= 5000
-UART_PORT      ?= /dev/ttyACM0
-UART_BAUD      ?= 115200
-
-OPENOCD_BASE   := $(OPENOCD) -f $(OPENOCD_IFACE)\
-                             -c 'adapter speed $(ADAPTER_SPEED)'
-OPENOCD_ARM    := $(OPENOCD_BASE) -f $(OPENOCD_TARGET)
-OPENOCD_RESCUE := $(OPENOCD_BASE) -c 'set RESCUE 1' -f $(OPENOCD_TARGET)\
-                                  -c 'shutdown'
-
 # The boot sources the harness needs, listed rather than wildcarded so that
 # the boot layer growing does not quietly pull new code in here. Note this
 # list is NOT what keeps the kernel's own main.c and trap_entry.S out of the
@@ -142,60 +127,22 @@ check: $(BUILD_DIR)/bringup.bin $(BUILD_DIR)/bringup.elf
 	                      $(BUILD_DIR)/bringup.bin\
 	                      $(TOOL_PREFIX)
 
-# Needs the board in BOOTSEL mode and its own USB cable. The bootrom does the
-# ARCHSEL switch for us, which makes this the simpler route when a second cable
-# is to hand.
-flash: $(BUILD_DIR)/bringup.uf2
-	picotool load -x $<
-
-# Hand the chip back to ARM debug control, undoing the bootrom's switch to
-# RISC-V. swdflash does this itself; run it on its own to recover a board that
-# a bad image has left unreachable, or before attaching to the Cortex-M33s.
-rescue:
-	$(OPENOCD_RESCUE)
-
-# Flash over SWD through the Debug Probe. Needs no second cable, since the same
-# probe carries UART0 -- see the uart target.
-#
-# Programming goes through the *ARM* config even though the image is RISC-V,
-# for two reasons. This OpenOCD cannot reach the RISC-V core at all: its riscv
-# target type rejects -dap, so rp2350.cfg aborts under 'set USE_CORE {rv0}'.
-# And it does not need to -- the flash is architecture-neutral, and `reset run`
-# hands control to the bootrom, which finds the RISC-V image, sets ARCHSEL and
-# resets into it. OpenOCD reporting
-#
-#     Error: [rp2350.cm1] DP initialisation failed
-#
-# immediately after the reset is that switch happening, and is the sign it
-# worked: the Cortex-M33 access ports have just gone away.
-#
-# Which is why the reset is a step of its own, and the only one allowed to
-# fail. OpenOCD cannot help but error as the access ports disappear underneath
-# it -- measured: this step exits 2 exactly when it works -- so its status here
-# says nothing. Programming and verification keep theirs, and a real failure to
-# write flash still stops the build. What the reset achieved is read on the
-# UART, not from $$?.
-#
-# It needs its own explicit init, which the programming step got for free from
-# `program`. Without it `reset` is not yet a command, and the `-` below would
-# hide that: a silent no-op flash that leaves the old image running.
-#
-# The rescue first is what makes this repeatable. Once the chip is running
-# RISC-V those access ports no longer answer, so a second flash would have
-# nothing to program through. It costs one extra chip reset and is harmless
-# when the chip is already under ARM debug control.
-swdflash: $(BUILD_DIR)/bringup.elf rescue
-	$(OPENOCD_ARM) -c 'program $< verify' -c 'shutdown'
-	-$(OPENOCD_ARM) -c 'init' -c 'reset run' -c 'shutdown'
-
-# Read the harness's output over the probe's CDC-UART bridge. Ctrl-C to stop.
-# Start it in another terminal *before* `make swdflash`, since the harness
-# prints once at reset and then idles.
-uart:
-	stty -F $(UART_PORT) $(UART_BAUD) cs8 -cstopb -parenb raw -echo
-	cat $(UART_PORT)
-
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: all check flash swdflash rescue uart clean
+.PHONY: all check clean
+
+# Board access -- rescue, swdflash, flash and uart -- lives in the target's
+# shared board.mk, factored out of this file so that the root partition's
+# repository flashes "pip.bin ++ root.fae" through the same OpenOCD sequence
+# this harness proved on silicon, rather than a second copy of it.
+#
+# Included down here, not at the top: the first target a makefile defines is
+# its default goal, and the fragment defines targets. Above the `all` rule it
+# would quietly make `rescue` the default.
+#
+# The harness flashes an ELF, so it sets no BOARD_LOAD_ADDRESS.
+BOARD_IMAGE := $(BUILD_DIR)/bringup.elf
+BOARD_UF2   := $(BUILD_DIR)/bringup.uf2
+
+include $(TARGET_DIR)/board.mk
