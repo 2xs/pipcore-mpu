@@ -73,10 +73,14 @@ trap 'rm -rf "${work}"' EXIT
 # the register headers expect from the SDK's own platform headers.
 {
     echo '#define _u(x) x ## u'
-    for header in addressmap resets xosc clocks io_bank0 pads_bank0 uart rvcsr
+    for header in addressmap resets xosc clocks io_bank0 pads_bank0 uart rvcsr \
+                  sysinfo accessctrl
     do
         printf '#include "hardware/regs/%s.h"\n' "${header}"
     done
+    # Not under regs/: it holds the ACCESSCTRL and POWMAN write passwords, which
+    # are not in the register headers those peripherals otherwise live in.
+    echo '#include "hardware/platform_defs.h"'
     echo '#include "boot/picobin.h"'
 } > "${work}/vendor.h"
 
@@ -99,7 +103,8 @@ grep -hoE '^#define [A-Z][A-Z0-9_]* ' \
 
 while read -r name; do
     if grep -hqE "^#define[[:space:]]+${name}[[:space:]]" \
-        "${regs}/hardware/regs/"*.h "${boot}/boot/picobin.h"
+        "${regs}/hardware/regs/"*.h "${regs}/hardware/platform_defs.h" \
+        "${boot}/boot/picobin.h"
     then
         echo "${name}" >> "${work}/shared"
     else
