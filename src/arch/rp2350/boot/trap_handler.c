@@ -60,7 +60,7 @@
 
 #include "context.h"
 #include "csr.h"
-#include "rv_decode.h"
+#include "fault_handler.h"
 #include "stdio.h"
 #include "trap_handler.h"
 
@@ -123,42 +123,6 @@ static const char *mcauseName(uint32_t mcause)
 	default:
 		return "unknown cause";
 	}
-}
-
-/*!
- * \fn bool faultingAddress(const stackedContext_t *context, uint32_t *address)
- * \brief Works out the address a faulting access was aimed at.
- *
- * mtval is hardwired to zero on this core, so unlike ARM -- which read
- * MMFAR.ADDRESS -- there is nothing to read and the address has to be
- * recovered from the instruction. An instruction fetch fault needs no work:
- * mepc *is* the address. A load or store fault needs the instruction at mepc
- * decoded and its effective address computed.
- *
- * \param context The faulting partition's context.
- * \param address Where to store the address. Untouched unless true is
- *        returned.
- * \return true when an address could be determined.
- */
-static bool faultingAddress(const stackedContext_t *context, uint32_t *address)
-{
-	const uint16_t *insn;
-	uint16_t lo;
-	uint16_t hi;
-
-	insn = (const uint16_t *) (uintptr_t) context->mepc;
-	lo = insn[0];
-
-	/* The second halfword is read only once the first says there is one.
-	 * On a compressed instruction at the very end of a block, reading it
-	 * anyway could leave the block -- and this code runs in M-mode, where
-	 * that would be a Pip fault rather than a partition one. */
-	hi = 0;
-	if (rv_insn_is_32bit(lo)) {
-		hi = insn[1];
-	}
-
-	return rv_effective_address(context, lo, hi, address);
 }
 
 /*!
@@ -241,11 +205,31 @@ void trapHandlerC(stackedContext_t *context)
 		ecallHandler(context);
 		break;
 
+	case RVCSR_MCAUSE_CODE_VALUE_INSTR_FAULT:
+	case RVCSR_MCAUSE_CODE_VALUE_LOAD_FAULT:
+	case RVCSR_MCAUSE_CODE_VALUE_STORE_FAULT:
+		/* An access fault is not necessarily an error. PMP expresses
+		 * only naturally-aligned powers of two, so a block that is not
+		 * one is mapped in part and an access to the rest of it faults
+		 * legitimately; the answer is to recompute the covering region
+		 * and retry. mepc is deliberately left alone, so returning
+		 * re-executes the instruction that faulted. */
+		if (pmpRefillFromFault(context, mcause)) {
+			break;
+		}
+
+		/* Not a partial mapping: the partition touched something it
+		 * does not have. Section 7's propagateFault() walks the parent
+		 * chain; until it exists the report is the useful behaviour. */
+		reportPartitionFault(context, mcause);
+		for (;;) {
+			// no fault propagation chain yet
+		}
+
 	default:
 		reportPartitionFault(context, mcause);
 		for (;;) {
-			// section 6 refills a PMP region and retries here;
-			// a genuine fault goes to propagateFault()
+			// nothing else is serviceable in milestone 1
 		}
 	}
 

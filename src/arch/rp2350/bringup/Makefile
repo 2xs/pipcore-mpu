@@ -51,8 +51,13 @@
 # With one USB cable the probe is the only way in, so the usual loop is `uart`
 # in one shell and `swdflash` in another.
 #
-# Delete this directory once rung 4 needs the real boot/main.c and
-# boot/trap_entry.S.
+# This directory was meant to be deleted once rung 4 needed the real
+# boot/main.c and boot/trap_entry.S. That collision never happened: BOOT_SRC
+# below names its boot sources explicitly and the pattern rules are ordered so
+# the kernel's own main.c cannot be picked up, so the harness and the kernel
+# have built side by side since rung 5. Rung 4 is done and this is still here,
+# because it is the only way to ask the silicon a question that needs U-mode
+# excursions -- which is how rung 2b settled what ACCESSCTRL does.
 
 HERE := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 TARGET_DIR := $(HERE)..
