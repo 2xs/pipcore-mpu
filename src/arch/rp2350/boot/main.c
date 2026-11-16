@@ -60,6 +60,7 @@
 #include <stdint.h>
 
 #include "ADT.h"
+#include "accessctrl.h"
 #include "context.h"
 #include "crt0_ctx.h"
 #include "mal.h"
@@ -164,15 +165,16 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	 * machinery of section 7, which nothing enables yet; what is left is
 	 * the address-space switch and the context load.
 	 *
-	 * TODO: section 3's ACCESSCTRL programming and ACCESSCTRL_LOCK belong
-	 * here, immediately before the first U-mode entry. Deliberately not
-	 * done yet: it is defence in depth over a hole the deny-all PMP entry
-	 * already closes -- measured on silicon -- it governs DMA that nothing
-	 * in milestone 1 uses, and whether clearing a peripheral's SU bit
-	 * blocks a Hazard3 U-mode access at all is still an open question. The
-	 * LOCK is irreversible until reset, so it is not something to program
-	 * speculatively in a boot path that has no debugger on it yet.
+	 * ACCESSCTRL has to be programmed before that entry, since after it
+	 * the partition is running. It is a second gate rather than a spare
+	 * one: it filters by bus master and security state where the PMP
+	 * filters by address. No LOCK bit is set -- see accessctrl.c for why
+	 * that is deliberate and why the bits it clears are the Non-secure
+	 * pair rather than SU.
 	 */
+	accessctrlInit();
+	accessctrlDump();
+
 	updateCurPartAndActivate(getRootPartition());
 
 	/* The last three values that decide where U-mode lands, and the PMP
