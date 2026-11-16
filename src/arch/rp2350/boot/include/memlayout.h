@@ -198,4 +198,23 @@ extern void *__mpuRegion1Start;
  */
 extern void *__mpuRegion1End;
 
+/*!
+ * \brief The start address of the PMP region 2, the rest of the root
+ *        partition's RAM.
+ *
+ * Unlike regions 0 and 1 this block is not a naturally-aligned power of two,
+ * so no single PMP entry covers it and the fault-driven refill is what makes
+ * all of it reachable.
+ *
+ * \see The definition in the link.ld file.
+ */
+extern void *__mpuRegion2Start;
+
+/*!
+ * \brief The end address of the PMP region 2.
+ *
+ * \see The definition in the link.ld file.
+ */
+extern void *__mpuRegion2End;
+
 #endif /* __MEMLAYOUT_H__ */

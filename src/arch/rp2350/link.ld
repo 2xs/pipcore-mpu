@@ -102,19 +102,43 @@ __rootVidtSize = 256 ;
 __romEnd = __romStart + __romSize ;
 __ramEnd = __ramStart + __ramSize ;
 
+/* Pip's own RAM sits at the top of SRAM rather than in the middle of it, so
+ * that everything below it is one contiguous range belonging to the root
+ * partition. That is what lets __rootRamEnd, and so the crt0 context's
+ * ram_end, describe the partition's RAM truthfully with a single bound: with
+ * PIP_RAM in the middle the partition's memory would be two disjoint ranges
+ * and the context has no way to say so. Pip's RAM costs no PMP region
+ * wherever it sits, because an L=0 entry does not constrain M-mode. */
 __pipRamSize = 32K ;
-__rootRamSize = 256K ;
+__rootRamSize = __ramSize - __pipRamSize ;
 
-__pipRamStart = __ramStart + __rootRamSize ;
 __rootRamStart = __ramStart ;
+__pipRamStart = __ramEnd - __pipRamSize ;
 
 __pipRamEnd = __pipRamStart + __pipRamSize ;
 __rootRamEnd = __rootRamStart + __rootRamSize ;
 
-/* The root partition's RAM: one NAPOT region covering all of ROOT_RAM. */
-__mpuRegion0Size = __rootRamSize ;
+/* The root partition's RAM, in two blocks rather than one.
+ *
+ * Region 0 is the naturally-aligned power of two it always was, and one PMP
+ * entry still covers it exactly. Region 2 is the rest of ROOT_RAM, and it is
+ * deliberately *not* expressible as a single NAPOT region: 224K is not a
+ * power of two, so largest_covering_MPU_region() can only ever map part of
+ * it at a time and an access outside that part takes an access fault which
+ * the refill handler has to service. That is what makes the refill path
+ * reachable at all -- with regions 0 and 1 alone, every block maps exactly
+ * on the first try and the handler is dead code.
+ *
+ * It is not only a test fixture: it is also how the root partition gets the
+ * remaining RAM, which earlier milestones left unmapped because handing it
+ * over would have cost two or three more region slots. Demand refill is
+ * precisely what buys it for one. */
+__mpuRegion0Size = 256K ;
 __mpuRegion0Start = __rootRamStart ;
 __mpuRegion0End = __mpuRegion0Start + __mpuRegion0Size ;
+
+__mpuRegion2Start = __mpuRegion0End ;
+__mpuRegion2End = __rootRamEnd ;
 
 /* The root partition's ROM. Unlike the ARM target, which gave the root
  * __unusedRomStart..__romEnd, this is a fixed power-of-two window starting at
@@ -255,7 +279,9 @@ SECTIONS
 	 *
 	 * WARNING: We check that the start address of the unused RAM plus 32
 	 * does not overflow the RAM because 32 bytes is Pip's minBlockSize.
-	 * The PMP granule is 4 bytes, so the hardware is not what sets this.
+	 * The PMP granule was measured at 32 bytes on this silicon, so the
+	 * hardware sets exactly the same bound rather than a looser one; see
+	 * KNOWLEDGE.md section 7.1.
 	 */
 	ASSERT( ( __mpuRegion0Size & ( __mpuRegion0Size - 1 ) )   ==            0, "The PMP region 0 size is not a power of two..." )
 	ASSERT( ( __mpuRegion0Start & ( __mpuRegion0Size - 1 ) )  ==            0, "The PMP region 0 is not naturally aligned..." )
@@ -266,4 +292,12 @@ SECTIONS
 	ASSERT( ( __unusedRomStart )                              <=     __romEnd, "The sections overflow the ROM..." )
 	ASSERT( ( __unusedRamStart + 32 )                         <= __rootRamEnd, "The sections overflow the RAM..." )
 	ASSERT( ( __pipStackTop )                                 <=   __pipRamEnd, "The sections overflow Pip's RAM..." )
+	ASSERT( ( __rootRamEnd )                                  <= __pipRamStart, "ROOT_RAM and PIP_RAM overlap..." )
+	ASSERT( ( __mpuRegion2Start )                             == __mpuRegion0End, "PMP region 2 does not continue region 0..." )
+	ASSERT( ( __mpuRegion2End )                               <= __rootRamEnd, "PMP region 2 overflows the root partition's RAM..." )
+	/* Region 2 exists to be inexpressible as one NAPOT entry, so that the
+	 * refill handler has something to service. A size that became a power of
+	 * two would map exactly on the first try and silently make the refill
+	 * path unreachable again -- the failure would be a test that passes. */
+	ASSERT( ( ( __mpuRegion2End - __mpuRegion2Start ) & ( __mpuRegion2End - __mpuRegion2Start - 1 ) ) != 0, "PMP region 2 is a power of two, so nothing will ever fault..." )
 }

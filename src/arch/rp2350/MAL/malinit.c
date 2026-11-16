@@ -139,6 +139,7 @@ createAndRegisterRootPartition(void)
 
 	paddr mpuRegion0Id;
 	paddr mpuRegion1Id;
+	paddr mpuRegion2Id;
 
 	/* Initialize the root partition structures. */
 	initializeRootPartitionDescriptor(&rootPartDesc);
@@ -207,12 +208,38 @@ createAndRegisterRootPartition(void)
 		readPDNbFreeSlots(&rootPartDesc)
 	);
 
-	/* Map both blocks previously inserted into the kernel structure to
-	 * the physical PMP. Slots 0 and 1 of the five partition-visible
+	/*
+	 * The rest of the root partition's RAM, read-write like region 0.
+	 *
+	 * This block is deliberately not a naturally-aligned power of two, so
+	 * one PMP entry cannot cover it and largest_covering_MPU_region() maps
+	 * only the part around whatever address it is asked about. Reaching the
+	 * rest costs an access fault serviced by the refill handler, which is
+	 * what makes 224K of RAM usable for one region slot instead of the two
+	 * or three an exact power-of-two tiling would have needed.
+	 *
+	 * The address to cover is the block start, so the initial mapping is
+	 * the covering region around the bottom of the block and the first
+	 * access above it faults.
+	 */
+	mpuRegion2Id = insertNewEntry(
+		(paddr) &rootPartDesc,
+		(paddr) &__mpuRegion2Start,
+		(paddr) &__mpuRegion2End,
+		(paddr) &__mpuRegion2Start,
+		(bool) true,
+		(bool) true,
+		(bool) false,
+		readPDNbFreeSlots(&rootPartDesc)
+	);
+
+	/* Map the blocks previously inserted into the kernel structure to
+	 * the physical PMP. Slots 0 to 2 of the five partition-visible
 	 * entries; 5 and 6 are the refill slots and 7 is the deny-all
 	 * background, none of which a partition may touch. */
 	enableBlockInMPU(&rootPartDesc, mpuRegion0Id, 0);
 	enableBlockInMPU(&rootPartDesc, mpuRegion1Id, 1);
+	enableBlockInMPU(&rootPartDesc, mpuRegion2Id, 2);
 
 	/* Set the root partition's VIDT region in the partition descriptor
 	 * structure. */
