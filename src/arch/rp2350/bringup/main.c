@@ -88,6 +88,7 @@ static volatile uint32_t probeTarget[8]
 
 volatile uint32_t bringupTrapMepc;
 volatile uint32_t bringupTrapA7;
+volatile uint32_t bringupMachineRecover;
 
 void Boot_Handler(void);
 

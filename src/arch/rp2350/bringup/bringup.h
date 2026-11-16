@@ -93,6 +93,22 @@ void bringupProbeLoad(void);
 /*! \brief U-mode probe: writes a0 to the word at a0, then ecalls. */
 void bringupProbeStore(void);
 
+/*!
+ * \brief U-mode probe: writes zero to the word at a0, then ecalls.
+ *
+ * For targets where a store that gets through must not change anything, such
+ * as a control register.
+ */
+void bringupProbeStoreZero(void);
+
+/*!
+ * \brief U-mode probe: writes a bare ACCESSCTRL password to the word at a0.
+ *
+ * Distinguishes a refusal caused by the missing write password from one
+ * caused by the privilege of the master.
+ */
+void bringupProbeStorePassword(void);
+
 /*! \brief U-mode probe: ecalls immediately. */
 void bringupProbeEcall(void);
 
@@ -105,7 +121,27 @@ void bringupProbeEcall(void);
 void bringupProbeResume(void);
 
 /*!
- * \brief Reports a trap taken in M-mode, which in the harness is a bug.
+ * \brief The armed M-mode recovery point, or zero if there is none.
+ *
+ * Non-zero means a trap taken in M-mode is one bringupMachineTry asked for
+ * and must be returned from rather than reported as fatal.
+ */
+extern volatile uint32_t bringupMachineRecover;
+
+/*!
+ * \brief Calls \p fn in M-mode, surviving a trap it takes.
+ *
+ * The M-mode counterpart of bringupRunInUser, for questions about what
+ * M-mode itself is allowed to do.
+ *
+ * \param fn The function to call.
+ * \param argument The argument to call it with.
+ * \return 0 if \p fn returned normally, else the mcause of its trap.
+ */
+uint32_t bringupMachineTry(void (*fn)(uint32_t), uint32_t argument);
+
+/*!
+ * \brief Reports a trap taken in M-mode with no recovery point armed.
  *
  * \param mcause The mcause of the trap.
  * \param mepc The mepc of the trap.

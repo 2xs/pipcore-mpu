@@ -143,13 +143,72 @@ trapEntry:
 	ret				/* returns into bringupRunInUser's caller */
 
 .LmachineTrap:
-	/* mscratch was zero, so the trap came from M-mode: the harness itself
-	 * faulted. There is no context worth keeping, only a report to make. */
+	/* mscratch was zero, so the trap came from M-mode. The csrrw above
+	 * swapped M-mode's own sp into mscratch, so restore the invariant
+	 * before anything else: from here on M-mode is running. */
+	csrw	mscratch, zero
+
+	la	sp, bringupMachineRecover
+	lw	sp, 0(sp)
+	beqz	sp, .LmachineFatal
+
+	/* A bringupMachineTry is in progress, so this trap is one the harness
+	 * asked for. Disarm the recovery point and hand the mcause back
+	 * through that frame, abandoning whatever M-mode stack the faulting
+	 * call had built. */
+	la	t0, bringupMachineRecover
+	sw	zero, 0(t0)
+	csrr	a0, mcause
+	lw	ra, 12(sp)
+	addi	sp, sp, 16
+	ret
+
+.LmachineFatal:
+	/* Nothing armed a recovery point, so the harness itself faulted. There
+	 * is no context worth keeping, only a report to make. */
 	la	sp, __pipStackTop
 	csrr	a0, mcause
 	csrr	a1, mepc
 	tail	bringupMachineTrap
 .size trapEntry, . - trapEntry
+
+/*
+ * uint32_t bringupMachineTry(void (*fn)(uint32_t), uint32_t arg)
+ *
+ * Calls fn(arg) in M-mode with a recovery point armed, and returns 0 if it
+ * came back normally or the mcause if it trapped. The M-mode counterpart of
+ * bringupRunInUser, and the same two-slot hand-rolled setjmp -- through a
+ * global rather than through mscratch, because mscratch reading zero is what
+ * identifies M-mode in the first place and cannot be borrowed for this.
+ *
+ * It exists because some questions are about what M-mode may do: a write to
+ * a register that bus-errors is a measurement, not a bug, and without a way
+ * back each one would cost a reflash and halt the rest of the ladder.
+ */
+.p2align 2
+.globl bringupMachineTry
+.type bringupMachineTry, @function
+bringupMachineTry:
+	addi	sp, sp, -16
+	sw	ra, 12(sp)
+
+	/* Non-zero arms the recovery point, and is also the frame the stub
+	 * returns through. */
+	la	t0, bringupMachineRecover
+	sw	sp, 0(t0)
+
+	mv	t1, a0
+	mv	a0, a1
+	jalr	t1
+
+	/* Came back without trapping. */
+	la	t0, bringupMachineRecover
+	sw	zero, 0(t0)
+	li	a0, 0
+	lw	ra, 12(sp)
+	addi	sp, sp, 16
+	ret
+.size bringupMachineTry, . - bringupMachineTry
 
 /*
  * The U-mode probes. Each is a leaf that touches no stack, so a probe needs
@@ -170,6 +229,37 @@ bringupProbeStore:
 	sw	a0, 0(a0)
 	ecall
 .size bringupProbeStore, . - bringupProbeStore
+
+/*
+ * Stores an ACCESSCTRL password with no payload bits to the word at a0.
+ *
+ * It exists to separate two reasons a U-mode store to ACCESSCTRL can be
+ * refused: the missing write password, which refuses an M-mode store too,
+ * and the privilege of the master. bringupProbeStoreZero cannot tell them
+ * apart because zero carries no password either. Writing the password alone
+ * is a no-op for every ACCESSCTRL register: CFGRESET acts on a one, and the
+ * LOCK bits are writable only while zero.
+ */
+.globl bringupProbeStorePassword
+.type bringupProbeStorePassword, @function
+bringupProbeStorePassword:
+	li	a1, 0xacce0000
+	sw	a1, 0(a0)
+	ecall
+.size bringupProbeStorePassword, . - bringupProbeStorePassword
+
+/*
+ * Stores zero rather than a0, so that a store which is *not* refused leaves
+ * the target as it was. That matters when the target is a control register:
+ * zero is a no-op for both ACCESSCTRL_LOCK, whose bits are writable only
+ * while zero, and ACCESSCTRL_CFGRESET, which acts on a one.
+ */
+.globl bringupProbeStoreZero
+.type bringupProbeStoreZero, @function
+bringupProbeStoreZero:
+	sw	zero, 0(a0)
+	ecall
+.size bringupProbeStoreZero, . - bringupProbeStoreZero
 
 .globl bringupProbeEcall
 .type bringupProbeEcall, @function
