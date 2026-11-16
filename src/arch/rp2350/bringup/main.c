@@ -56,6 +56,7 @@
 #include "csr.h"
 #include "memlayout.h"
 #include "pmp.h"
+#include "rp2350.h"
 #include "stdio.h"
 #include "uart.h"
 
@@ -454,6 +455,341 @@ static int rungTwo(void)
 	return failures;
 }
 
+static uint32_t storeMcause(uint32_t address)
+{
+	return bringupRunInUser((uint32_t) (uintptr_t) bringupProbeStoreZero,
+	                        (uint32_t) (uintptr_t) &__rootStackTop,
+	                        address);
+}
+
+/*! \brief Reads one ACCESSCTRL register. Reads need no password. */
+static uint32_t accessctrlRead(uint32_t offset)
+{
+	return mmioRead(ACCESSCTRL_BASE + offset);
+}
+
+/*!
+ * \brief Writes one ACCESSCTRL register, with the password it requires.
+ *
+ * A write whose bits 31:16 are not the password raises a bus error; see
+ * accessctrlWriteSysinfoUnlocked() below, which is the probe that measured
+ * it.
+ */
+static void accessctrlWrite(uint32_t offset, uint32_t value)
+{
+	mmioWrite(ACCESSCTRL_BASE + offset,
+	          ACCESSCTRL_PASSWORD_BITS | value);
+}
+
+/*! \brief Writes SYSINFO's register with the password, for bringupMachineTry. */
+static void accessctrlWriteSysinfo(uint32_t value)
+{
+	accessctrlWrite(ACCESSCTRL_SYSINFO_OFFSET, value);
+}
+
+/*! \brief Where machineReadChipId() leaves what it read. */
+static volatile uint32_t machineReadValue;
+
+/*!
+ * \brief Reads SYSINFO's CHIP_ID in M-mode, for bringupMachineTry.
+ *
+ * Routed through bringupMachineTry rather than read inline because the point
+ * of the probes below is to deny M-mode this read, and an inline one would
+ * take the harness down with it.
+ */
+static void machineReadChipId(uint32_t unused)
+{
+	(void) unused;
+
+	machineReadValue = mmioRead(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET);
+}
+
+static uint32_t passwordStoreMcause(uint32_t address)
+{
+	return bringupRunInUser(
+	        (uint32_t) (uintptr_t) bringupProbeStorePassword,
+	        (uint32_t) (uintptr_t) &__rootStackTop, address);
+}
+
+/*!
+ * \brief Writes SYSINFO's register *without* the password.
+ *
+ * Named for what it omits because that omission is the measurement: the
+ * password is defined in the pico-sdk's platform_defs.h rather than in its
+ * accessctrl.h, so a transcription made from the register header alone reads
+ * every ACCESSCTRL register correctly and bus-errors on its first write.
+ */
+static void accessctrlWriteSysinfoUnlocked(uint32_t value)
+{
+	mmioWrite(ACCESSCTRL_BASE + ACCESSCTRL_SYSINFO_OFFSET, value);
+}
+
+/*!
+ * \brief Grants U-mode read/write over a 32-byte window, for the probes.
+ *
+ * This is what makes the rung below measure ACCESSCTRL rather than the PMP.
+ * The entry is lower-numbered than both the deny-all background at 7 and the
+ * hardwired peripheral region at 9, and PMP is lowest-matching-entry-wins,
+ * so it is the entry that decides. With it in place the PMP permits the
+ * access and ACCESSCTRL is the only thing left that can refuse.
+ *
+ * \param base The base of the window, naturally aligned on its size.
+ */
+static void grantWindow(uint32_t base)
+{
+	pmpWriteRegion(PMP_IDX_PROBE_DATA,
+	               pmp_napot(base, PROBE_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_W);
+	fenceI();
+}
+
+/*!
+ * \brief Reports one U-mode access whose outcome is the measurement itself.
+ *
+ * Unlike runProbe and runLoadProbe there is no expected mcause to check
+ * against: whether ACCESSCTRL refuses a Hazard3 U-mode access is the open
+ * question this rung exists to answer, so the line states what happened
+ * rather than whether it was right.
+ */
+static void reportAccess(const char *what, uint32_t mcause)
+{
+	printf("    %-28s mcause=%lu %-26s %s\n", what,
+	       (unsigned long) mcause, mcauseName(mcause),
+	       mcause == RVCSR_MCAUSE_CODE_VALUE_U_ECALL ? "admitted"
+	                                                 : "REFUSED");
+}
+
+/*!
+ * \brief Rung 2b: does ACCESSCTRL gate a Hazard3 U-mode access?
+ *
+ * The question is open because ACCESSCTRL's registers are documented in Arm
+ * TrustZone terms -- the bits are named SP, SU, NSP, NSU for Secure and
+ * Non-secure, Privileged and Unprivileged -- while a RISC-V core on this
+ * chip is always Secure. Whether M-mode and U-mode map onto Privileged and
+ * Unprivileged in ACCESSCTRL's view does not follow from the register
+ * documentation, and section 3 of the plan treats ACCESSCTRL as a layer of
+ * defence in depth on the strength of an assumption that they do.
+ *
+ * SYSINFO is the target because its CHIP_ID register is read-only with a
+ * known non-zero value, nothing in the boot layer touches SYSINFO, and its
+ * ACCESSCTRL register resets with SU set, so clearing it is an observable
+ * change. Its base is also the address rung 2's region-9 shadow probe
+ * already used, where it was *denied* by the deny-all; here the PMP grants
+ * it, which is the complementary measurement.
+ *
+ * CFGRESET makes the whole rung reversible, and the baseline/restore pair is
+ * what makes a refusal attributable: if the SU-cleared access is refused and
+ * the access after CFGRESET is admitted again, nothing but ACCESSCTRL
+ * changed in between.
+ *
+ * \return The number of probes that came back with an unexpected mcause.
+ */
+static int rungTwoB(void)
+{
+	int failures = 0;
+	uint32_t chipIdBefore;
+	uint32_t chipIdAfter;
+	uint32_t cfg;
+
+	printf("rung 2b: ACCESSCTRL\n");
+
+	/* Everything below assumes M-mode may still reconfigure ACCESSCTRL,
+	 * which is true only while LOCK_CORE0 is clear. Nothing in the port
+	 * sets it; print it so a run on a part where something else did is
+	 * not read as a measurement. */
+	printf("  lock       0x%02lx  (CORE0 %s)\n",
+	       (unsigned long) accessctrlRead(ACCESSCTRL_LOCK_OFFSET),
+	       (accessctrlRead(ACCESSCTRL_LOCK_OFFSET)
+	        & ACCESSCTRL_LOCK_CORE0_BITS) != 0 ? "LOCKED" : "writable");
+
+	grantWindow(SYSINFO_BASE);
+
+	/* Baseline. The M-mode read is the positive control: it shows the
+	 * peripheral answers at all, so a later refusal is a refusal and not
+	 * a dead bus. */
+	chipIdBefore = mmioRead(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET);
+	cfg = accessctrlRead(ACCESSCTRL_SYSINFO_OFFSET);
+	printf("  at reset   sysinfo cfg=0x%02lx  chip_id=0x%08lx\n",
+	       (unsigned long) cfg, (unsigned long) chipIdBefore);
+
+	if (cfg != ACCESSCTRL_SYSINFO_RESET) {
+		printf("    cfg is not the documented reset value"
+		       " 0x%02lx  UNEXPECTED\n",
+		       (unsigned long) ACCESSCTRL_SYSINFO_RESET);
+		failures++;
+	}
+
+	failures += !runLoadProbe("sysinfo", SYSINFO_BASE,
+	                          RVCSR_MCAUSE_CODE_VALUE_U_ECALL);
+	reportAccess("store, SU set", storeMcause(SYSINFO_BASE));
+
+	/* Before configuring anything: an ACCESSCTRL write needs a password in
+	 * bits 31:16, and one without it bus-errors in M-mode. Measured here
+	 * rather than asserted, because the pair is what shows the password is
+	 * the reason -- the two calls differ in nothing else. */
+	printf("  password   write without 0x%08lx: mcause=%lu, with it:"
+	       " mcause=%lu\n",
+	       (unsigned long) ACCESSCTRL_PASSWORD_BITS,
+	       (unsigned long) bringupMachineTry(
+	               accessctrlWriteSysinfoUnlocked,
+	               ACCESSCTRL_SYSINFO_RESET),
+	       (unsigned long) bringupMachineTry(accessctrlWriteSysinfo,
+	                                         ACCESSCTRL_SYSINFO_RESET));
+
+	/* The truth table, over the four bits that could plausibly gate this
+	 * core: SP and SU, which name a privilege level, and CORE0, which
+	 * names the bus master. Each row writes one configuration, confirms
+	 * it read back -- an access that is still admitted is otherwise
+	 * indistinguishable from a write that never landed -- and then asks
+	 * both privilege levels for the same load.
+	 *
+	 * All four cells of SP x SU are needed. The documented rule is that
+	 * M-mode needs SP and U-mode needs SP *and* SU, so three of the four
+	 * should refuse U-mode; anything else means the rule as written does
+	 * not describe this core, and only the whole table says which part of
+	 * it fails. */
+	printf("  sysinfo truth table, PMP granting rw"
+	       " (M-mode via a recoverable trap):\n");
+	printf("    %-12s %-5s  %-18s %s\n", "config", "cfg",
+	       "M-mode load", "U-mode load");
+
+	{
+		static const struct {
+			const char *label;
+			uint32_t clear;
+		} cells[] = {
+			{ "SP SU", 0 },
+			{ "SP only", ACCESSCTRL_SYSINFO_SU_BITS },
+			{ "SU only", ACCESSCTRL_SYSINFO_SP_BITS },
+			{ "neither", ACCESSCTRL_SYSINFO_SP_BITS
+			             | ACCESSCTRL_SYSINFO_SU_BITS },
+			/* The Non-secure half. A RISC-V core on this chip has
+			 * no security state to vary, so these bits look dead
+			 * -- but SYSINFO resets to 0xff, which leaves both of
+			 * them set, so the Secure rows above never varied the
+			 * permission U-mode might actually be matched
+			 * against. Most peripherals reset to 0xfc instead,
+			 * i.e. with both already clear, which would make the
+			 * difference visible as a default rather than as a
+			 * configuration. */
+			{ "no NSU", ACCESSCTRL_SYSINFO_NSU_BITS },
+			{ "no NSP", ACCESSCTRL_SYSINFO_NSP_BITS },
+			{ "no NS", ACCESSCTRL_SYSINFO_NSP_BITS
+			           | ACCESSCTRL_SYSINFO_NSU_BITS },
+			{ "no CORE0", ACCESSCTRL_SYSINFO_CORE0_BITS },
+		};
+		uint32_t i;
+
+		for (i = 0; i < sizeof(cells) / sizeof(cells[0]); i++) {
+			uint32_t want = ACCESSCTRL_SYSINFO_RESET
+			                & ~cells[i].clear;
+			uint32_t machine;
+			uint32_t user;
+
+			accessctrlWrite(ACCESSCTRL_SYSINFO_OFFSET, want);
+			cfg = accessctrlRead(ACCESSCTRL_SYSINFO_OFFSET);
+
+			machineReadValue = 0;
+			machine = bringupMachineTry(machineReadChipId, 0);
+			user = loadMcause(SYSINFO_BASE);
+
+			printf("    %-12s 0x%02lx   %-18s %s\n",
+			       cells[i].label, (unsigned long) cfg,
+			       machine == 0 ? "admitted"
+			                    : "REFUSED (mcause 5)",
+			       user == RVCSR_MCAUSE_CODE_VALUE_U_ECALL
+			               ? "admitted" : "REFUSED (mcause 5)");
+
+			if (cfg != want) {
+				printf("      cfg did not take the value"
+				       " 0x%02lx, so this row is not a"
+				       " measurement  UNEXPECTED\n",
+				       (unsigned long) want);
+				failures++;
+			}
+
+			/* A refusal that reports anything but a load access
+			 * fault would mean something other than ACCESSCTRL
+			 * stopped it. */
+			if (machine != 0
+			    && machine != RVCSR_MCAUSE_CODE_VALUE_LOAD_FAULT) {
+				printf("      M-mode mcause=%lu is not a load"
+				       " access fault  UNEXPECTED\n",
+				       (unsigned long) machine);
+				failures++;
+			}
+		}
+	}
+
+	/* CFGRESET, and the restore half of the control: if the table refused
+	 * anything and the access below is admitted again, ACCESSCTRL is what
+	 * refused it and nothing else drifted. */
+	accessctrlWrite(ACCESSCTRL_CFGRESET_OFFSET, ACCESSCTRL_CFGRESET_BITS);
+	cfg = accessctrlRead(ACCESSCTRL_SYSINFO_OFFSET);
+	printf("  cfgreset   sysinfo cfg=0x%02lx\n", (unsigned long) cfg);
+
+	if (cfg != ACCESSCTRL_SYSINFO_RESET) {
+		printf("    CFGRESET did not restore the reset value,"
+		       " so ACCESSCTRL is not recoverable  UNEXPECTED\n");
+		failures++;
+	}
+
+	chipIdAfter = mmioRead(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET);
+	if (chipIdAfter != chipIdBefore) {
+		printf("    M-mode chip_id is 0x%08lx, was 0x%08lx"
+		       "  UNEXPECTED\n", (unsigned long) chipIdAfter,
+		       (unsigned long) chipIdBefore);
+		failures++;
+	}
+
+	failures += !runLoadProbe("restored", SYSINFO_BASE,
+	                          RVCSR_MCAUSE_CODE_VALUE_U_ECALL);
+
+	/* The three windows the hardwired PMP regions 8, 9 and 10 cover, with
+	 * the PMP granting each in turn. Rung 2 probed the same three with
+	 * only the deny-all in place and all three were refused, which showed
+	 * the deny-all shadows them; it could not show whether anything
+	 * *else* would have refused them. ACCESSCTRL's reset state answers
+	 * that, and the answer differs per window: ROM resets to 0xff, so it
+	 * is open to a Non-secure master, while SIO has no ACCESSCTRL
+	 * register at all and whatever refuses it is something else. */
+	printf("  hardwired windows, with the PMP granting rw:\n");
+	grantWindow(ROM_BASE);
+	reportAccess("ROM, region 8", loadMcause(ROM_BASE));
+	grantWindow(SYSINFO_BASE);
+	reportAccess("peripherals, region 9", loadMcause(SYSINFO_BASE));
+	grantWindow(SIO_BASE);
+	reportAccess("SIO, region 10", loadMcause(SIO_BASE));
+
+	/* Whether a partition could undo the configuration if it were ever
+	 * handed a region over ACCESSCTRL. Pip would not hand it one, so this
+	 * is belt and braces -- but it is the assumption section 3 rests on,
+	 * and the vendor header only implies it.
+	 *
+	 * Both stores are needed. A store of zero carries no password, so its
+	 * refusal is indistinguishable from the M-mode password-less refusal
+	 * measured above and says nothing about privilege; only the
+	 * password-bearing store can. CFGRESET is the target because neither
+	 * value changes anything if it gets through. */
+	grantWindow(ACCESSCTRL_BASE);
+	printf("  accessctrl itself, with the PMP granting rw:\n");
+	reportAccess("load", loadMcause(ACCESSCTRL_BASE
+	                                + ACCESSCTRL_CFGRESET_OFFSET));
+	reportAccess("store, no password",
+	             storeMcause(ACCESSCTRL_BASE
+	                         + ACCESSCTRL_CFGRESET_OFFSET));
+	reportAccess("store, with password",
+	             passwordStoreMcause(ACCESSCTRL_BASE
+	                                 + ACCESSCTRL_CFGRESET_OFFSET));
+
+	/* This entry is lower-numbered than the deny-all, so an A=NAPOT
+	 * leftover would shadow it for everything that follows. */
+	pmpWriteRegion(PMP_IDX_PROBE_DATA, 0, PMPCFG_A_OFF);
+	fenceI();
+
+	return failures;
+}
+
 /*!
  * \brief Rung 3: an ecall round trip.
  * \return 0 if the partition made progress past its first ecall.
@@ -501,6 +837,7 @@ void Boot_Handler(void)
 
 	rungOne();
 	failures = rungTwo();
+	failures += rungTwoB();
 	failures += rungThree();
 
 	if (failures == 0) {
