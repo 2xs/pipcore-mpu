@@ -149,6 +149,28 @@ else
           "$((0x${trap} & 3))" '0'
 fi
 
+# --- The straddle probe really does straddle ---------------------------
+
+# rung 2c measures what mepc reports when a 32-bit instruction fetch crosses a
+# PMP region boundary, and the whole construction rests on two facts about the
+# image: the probe's base is 32-byte aligned, and the instruction 30 bytes into
+# it is uncompressed. Either one wrong and the probe straddles nothing, faults
+# somewhere else, and reports an answer to a different question.
+straddle="$(symbol bringupProbeStraddle)"
+if [ -z "${straddle}" ]; then
+    equal 'bringupProbeStraddle is defined' no yes
+else
+    equal "bringupProbeStraddle at 0x${straddle} is 32-byte aligned" \
+          "$((0x${straddle} & 31))" '0'
+    # An uncompressed instruction has its low two bits set; a compressed one
+    # does not. Read it out of the image rather than trusting .option norvc.
+    equal 'the instruction at +30 is uncompressed, so it spans the boundary' \
+          "$(printf '%d' "$(( $("${prefix}objdump" -d \
+              --start-address="$((0x${straddle} + 30))" \
+              --stop-address="$((0x${straddle} + 34))" "${elf}" \
+              | awk '/:\t/ {print "0x" $2; exit}') & 3 ))")" '3'
+fi
+
 # --- No gp-relative addressing -----------------------------------------
 
 # Linker relaxation would address globals through gp, making every global

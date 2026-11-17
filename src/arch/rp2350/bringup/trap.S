@@ -261,6 +261,45 @@ bringupProbeStoreZero:
 	ecall
 .size bringupProbeStoreZero, . - bringupProbeStoreZero
 
+/*
+ * U-mode probe: a 32-bit instruction whose two halfwords fall either side of
+ * a 32-byte boundary.
+ *
+ * This exists to answer one question the specification leaves open and the
+ * Hazard3 documentation does not settle: on an instruction access fault
+ * caused by a *straddling* fetch, does mepc hold the address of the
+ * instruction, or of the portion that faulted? The refill handler's straddle
+ * path assumes the former -- it refills around mepc and then looks at
+ * mepc + 2 for the second half -- so if this core reports the latter, that
+ * code is wrong.
+ *
+ * The construction. The label is 32-byte aligned, then exactly 30 bytes of
+ * compressed nops put the uncompressed instruction at +30, where it occupies
+ * +30 to +33 and so needs the words at +28 and +32. Granting only
+ * [base, base+32) leaves the second word outside, and nothing before it
+ * faults.
+ *
+ * The instruction has to be forced uncompressed: written plainly, addi would
+ * assemble to c.addi, sit in two bytes and straddle nothing at all, and the
+ * probe would quietly measure something else.
+ */
+.balign 32
+.globl bringupProbeStraddle
+.type bringupProbeStraddle, @function
+bringupProbeStraddle:
+	.rept 15
+	c.nop
+	.endr
+.option push
+.option norvc
+	addi	a0, a0, 1
+.option pop
+	/* Not reached while the fetch above faults. It is also outside the
+	 * granted window, so reaching it faults too -- which is why the
+	 * interesting outcome is mepc, not merely that something faulted. */
+	ecall
+.size bringupProbeStraddle, . - bringupProbeStraddle
+
 .globl bringupProbeEcall
 .type bringupProbeEcall, @function
 bringupProbeEcall:

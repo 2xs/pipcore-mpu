@@ -791,6 +791,172 @@ static int rungTwoB(void)
 }
 
 /*!
+ * \brief Rung 2c: what mepc reports when an instruction fetch straddles.
+ *
+ * With the C extension a 32-bit instruction is only 2-byte aligned, so its
+ * two halfwords can fall either side of a PMP region boundary. The
+ * specification permits mepc to hold either the address of the instruction
+ * or the address of the portion that faulted, and the Hazard3 documentation
+ * does not say which this core does.
+ *
+ * It matters because fault_handler.c's straddle path assumes the
+ * instruction's address: it refills a region around mepc and then inspects
+ * mepc + 2 for the second half. If this core reports the faulting portion
+ * instead, that code refills around the wrong address and looks for the
+ * second half beyond the instruction entirely.
+ *
+ * The code grant is narrowed to exactly the 32 bytes the probe needs, so the
+ * only thing that can fault is the fetch of the word at base + 32, and
+ * widened again afterwards because every later probe needs to be fetchable.
+ *
+ * \return The number of unexpected results.
+ */
+static int rungTwoC(void)
+{
+	uint32_t base = (uint32_t) (uintptr_t) bringupProbeStraddle;
+	uint32_t straddle = base + 30;
+	uint32_t mcause;
+	int failures = 0;
+
+	printf("rung 2c: a straddling instruction fetch\n");
+
+	/* The whole construction rests on this: a base that is not 32-byte
+	 * aligned puts the instruction somewhere else entirely and the probe
+	 * measures nothing. .balign 32 in trap.S is what provides it, and
+	 * check-image.sh checks it too. */
+	if ((base & 31u) != 0u) {
+		printf("  probe base 0x%08lx is not 32-byte aligned, so the"
+		       " instruction does not straddle  UNEXPECTED\n",
+		       (unsigned long) base);
+		return 1;
+	}
+
+	printf("  probe at 0x%08lx, 32-bit instruction at 0x%08lx,"
+	       " boundary at 0x%08lx\n", (unsigned long) base,
+	       (unsigned long) straddle, (unsigned long) (base + 32u));
+
+	pmpWriteRegion(PMP_IDX_PROBE_CODE,
+	               pmp_napot(base, PROBE_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	fenceI();
+
+	mcause = bringupRunInUser(base, (uint32_t) (uintptr_t) &__rootStackTop,
+	                          0);
+
+	/* Restore the full flash grant before anything else runs in U-mode. */
+	pmpWriteRegion(PMP_IDX_PROBE_CODE,
+	               pmp_napot((uint32_t) (uintptr_t) &__romStart,
+	                         FLASH_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	fenceI();
+
+	printf("  mcause=%lu %-26s mepc=0x%08lx\n", (unsigned long) mcause,
+	       mcauseName(mcause), (unsigned long) bringupTrapMepc);
+
+	if (mcause != RVCSR_MCAUSE_CODE_VALUE_INSTR_FAULT) {
+		printf("    expected an instruction access fault"
+		       "  UNEXPECTED\n");
+		failures++;
+	} else if (bringupTrapMepc == straddle) {
+		printf("    mepc is the instruction's address, so"
+		       " fault_handler.c's straddle path is right to refill"
+		       " around mepc and look at mepc + 2\n");
+	} else if (bringupTrapMepc == base + 32u) {
+		printf("    mepc is the FAULTING PORTION, not the"
+		       " instruction: fault_handler.c's straddle path refills"
+		       " around the wrong address  NEEDS FIXING\n");
+		failures++;
+	} else {
+		printf("    mepc is neither the instruction (0x%08lx) nor the"
+		       " boundary (0x%08lx)  UNEXPECTED\n",
+		       (unsigned long) straddle,
+		       (unsigned long) (base + 32u));
+		failures++;
+	}
+
+	return failures;
+}
+
+/*!
+ * \brief Rung 2d: can a *data* access straddle a region boundary?
+ *
+ * The refill handler's data path uses one region and looks for no second
+ * half, on the argument that a data access cannot straddle: a naturally
+ * aligned access of N bytes sits at an address that is a multiple of N, a
+ * NAPOT region is a naturally aligned power of two of at least 32 bytes, and
+ * N is at most 4 on RV32 without D -- so the access lies wholly inside the
+ * region containing its address. Straddling therefore requires a *misaligned*
+ * access, and the premise is that those arrive as mcause 4 or 6, which the
+ * handler never treats as refillable.
+ *
+ * That premise was taken from the pico-sdk header, which says Hazard3
+ * "requires natural alignment of all accesses", and never measured. If the
+ * core instead split a misaligned access in hardware, one crossing a region
+ * boundary would arrive as mcause 5 and refillForData() would decode the
+ * access's start address, find it already covered, and report a legitimate
+ * access as an isolation violation.
+ *
+ * No new probe is needed: bringupProbeLoad does lw a0, 0(a0), so handing it a
+ * misaligned address makes it a misaligned lw.
+ *
+ * \return The number of unexpected results.
+ */
+static int rungTwoD(void)
+{
+	uint32_t base = (uint32_t) (uintptr_t) probeTarget;
+	int failures = 0;
+
+	printf("rung 2d: data alignment, and whether data can straddle\n");
+
+	/* A read-write region over exactly the 32 bytes of probeTarget, so the
+	 * boundary sits at base + 32 and the only thing beyond it is whatever
+	 * .data put there. */
+	pmpWriteRegion(PMP_IDX_PROBE_DATA,
+	               pmp_napot(base, PROBE_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_W);
+	fenceI();
+
+	/* The control: aligned, inside, must be admitted. */
+	failures += !runLoadProbe("aligned", base,
+	                          RVCSR_MCAUSE_CODE_VALUE_U_ECALL);
+
+	/* Misaligned but wholly inside the region. Nothing about PMP is in
+	 * question here; this asks only whether alignment is enforced at all.
+	 * An admitted load would mean misaligned accesses work, and so that a
+	 * data access *can* span a boundary. */
+	failures += !runLoadProbe("misaligned in", base + 2,
+	                          RVCSR_MCAUSE_CODE_VALUE_LOAD_ALIGN);
+
+	/* The decisive one: misaligned *and* crossing the region end, four
+	 * bytes at +30 spanning +30 to +33. mcause 4 means alignment is
+	 * resolved before PMP ever sees a straddle, which is what the data
+	 * path relies on. mcause 5 would mean the access was split and the
+	 * second half refused -- the case the handler does not expect. */
+	failures += !runLoadProbe("misaligned over", base + 30,
+	                          RVCSR_MCAUSE_CODE_VALUE_LOAD_ALIGN);
+
+	/* The store side reports its own cause, so check it separately rather
+	 * than assuming symmetry. One excursion, held in a local: called twice
+	 * inside the printf it would run the probe twice, in whichever order
+	 * the compiler chose to evaluate the arguments. */
+	{
+		uint32_t mcause = storeMcause(base + 2);
+
+		printf("  store  misaligned at 0x%08lx  mcause=%lu %-26s %s\n",
+		       (unsigned long) (base + 2), (unsigned long) mcause,
+		       mcauseName(mcause),
+		       mcause == RVCSR_MCAUSE_CODE_VALUE_STORE_ALIGN
+		               ? "ok" : "UNEXPECTED");
+		failures += mcause != RVCSR_MCAUSE_CODE_VALUE_STORE_ALIGN;
+	}
+
+	pmpWriteRegion(PMP_IDX_PROBE_DATA, 0, PMPCFG_A_OFF);
+	fenceI();
+
+	return failures;
+}
+
+/*!
  * \brief Rung 3: an ecall round trip.
  * \return 0 if the partition made progress past its first ecall.
  */
@@ -838,6 +1004,8 @@ void Boot_Handler(void)
 	rungOne();
 	failures = rungTwo();
 	failures += rungTwoB();
+	failures += rungTwoC();
+	failures += rungTwoD();
 	failures += rungThree();
 
 	if (failures == 0) {

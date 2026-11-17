@@ -109,6 +109,15 @@ void bringupProbeStoreZero(void);
  */
 void bringupProbeStorePassword(void);
 
+/*!
+ * \brief U-mode probe: a 32-bit instruction straddling a 32-byte boundary.
+ *
+ * Entered at its own address, which must be the base of a 32-byte granted
+ * region; the straddling instruction sits at base + 30. What the resulting
+ * instruction access fault reports in mepc is the measurement.
+ */
+void bringupProbeStraddle(void);
+
 /*! \brief U-mode probe: ecalls immediately. */
 void bringupProbeEcall(void);
 
