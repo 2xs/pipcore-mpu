@@ -56,11 +56,13 @@ void updateCurPartAndActivate(paddr calleePartDescGlobalId); //!< Updates the cu
 paddr getRootPartition(void);           //!< Gets the root Partition Descriptor
 void updateRootPartition(paddr descriptor); //!< Updates the root Partition Descriptor
 
-uint32_t getTableSize(void); //!< Table size
-uint32_t getMaxIndex(void); //!< Table size
+/* getTableSize, getMaxIndex, cleanPage and toAddr were declared here and
+ * implemented nowhere: fossils of the paging Pip, where the unit of
+ * protection was a page in a multi-level table rather than a block in an
+ * MPU region. Confirmed unreferenced by the generated objects and by the
+ * whole tree before removal. addressEquals below is a different case -- it
+ * is implemented by every target's malinternal.c and simply unused. */
 uint32_t addressEquals(uint32_t addr, uint32_t addr2); //!< Checks whether an address is equal to another.
-void cleanPage(uint32_t paddr); //!< Cleans a given page, filling it with zero
-uint32_t toAddr(uint32_t input); //!< Converts a given uint32_t to an address (only for Haskell FFI purposes)
 
 #define paddrLe(a,b) ((a)<=(b))
 #define indexLe(a,b) ((a)<=(b))
@@ -78,7 +80,10 @@ uint32_t one(); //!< One.
 
 void malInit(void);
 
-/* ARM */
+/* Region arithmetic for a protection unit that can only express a
+ * naturally-aligned power of two. Named for ARM when that was the only
+ * target; the constraint is the same on ARMv7-M PMSAv7 and on RISC-V PMP
+ * NAPOT, so none of this is architecture-specific. */
 /* MALInternal */
 uint32_t mul(uint32_t a, uint32_t b); //!< Multiply two integers
 uint32_t sub(uint32_t a, uint32_t b); //!< Substract two integers
@@ -101,7 +106,7 @@ uint32_t next_pow2(uint32_t v);
 uint32_t powlog2(uint32_t v);
 uint32_t max_powlog2_alignment(uint32_t v);
 bool is_power_of_two(uint32_t v);
-block_t largest_covering_MPU_region(paddr blockentryaddr, paddr addrtocover); //!< Computes the largest MPU region mathing the ARMv7 MPU alignment constraints while covering the target address
+block_t largest_covering_MPU_region(paddr blockentryaddr, paddr addrtocover); //!< Computes the largest naturally-aligned power-of-two region covering the target address and staying inside the block, as required by both ARMv7-M PMSAv7 and RISC-V PMP NAPOT
 
 paddr getNullAddr(void); //!< Returns the default null address.
 bool beqAddr(paddr a, paddr b); //!< Compare two addresses
