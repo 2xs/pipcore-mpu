@@ -82,6 +82,9 @@
 /*! \brief The mcause exception code, with the interrupt bit masked off. */
 #define MCAUSE_CODE(mcause) ((mcause) & ~MCAUSE_INTERRUPT_BIT)
 
+/*! \brief The mcause code of a machine external interrupt. */
+#define MCAUSE_EXTERNAL_INTERRUPT UINT32_C(11)
+
 /*!
  * \brief The width of an ecall, which mepc has to be advanced past.
  *
@@ -296,19 +299,123 @@ handlePartitionFault(stackedContext_t *context, uint32_t mcause)
 	__builtin_unreachable();
 }
 
+/*!
+ * \fn void handleExternalInterrupt(stackedContext_t *context)
+ * \brief Delivers an external interrupt to the root partition.
+ *
+ * The analogue of ARM's Interrupt_Handler_C, which read the vector number
+ * from ICSR.VECTACTIVE. There is no vector table here, so the IRQ number
+ * comes from meinext -- and that read is also the acknowledge: a bit forced
+ * in meifa is cleared by a meinext read that returns its IRQ. So meinext is
+ * read exactly once, because reading it twice would silently drop an IRQ.
+ *
+ * Every interrupt goes to the root partition, whichever partition was
+ * running. That is Pip's policy, not a simplification: the root partition is
+ * the only one with a claim on the hardware.
+ *
+ * Returns only when the interrupt turns out to be spurious. Otherwise it
+ * either switches to the root partition or panics.
+ *
+ * \param context The interrupted partition's context.
+ */
+static void handleExternalInterrupt(stackedContext_t *context)
+{
+	uint32_t next = CSR_NUM_READ(RVCSR_MEINEXT_OFFSET);
+	paddr rootPartDesc;
+	paddr interruptedPartDesc;
+	int_mask_t state;
+	unsigned saveIndex;
+	unsigned irq;
+	yield_return_code_t code;
+
+	if ((next & RVCSR_MEINEXT_NOIRQ_BITS) != 0) {
+		/* mip.meip raised the trap but meinext names nothing, so the
+		 * cause went away between the two. Resume rather than deliver
+		 * an IRQ number that does not exist. */
+		printf("PIP: spurious external interrupt\n");
+		return;
+	}
+
+	irq = (next & RVCSR_MEINEXT_IRQ_BITS) >> RVCSR_MEINEXT_IRQ_LSB;
+
+	rootPartDesc = getRootPartition();
+	interruptedPartDesc = getCurPartition();
+	state = getSelfIntState();
+	saveIndex = (state == 0) ? CLI_SAVE_INDEX : STI_SAVE_INDEX;
+
+	/* Save the interrupted partition at saveIndex in its own VIDT, then
+	 * resume the root partition from the slot for this IRQ. The VIDT
+	 * index *is* the IRQ number: the external IRQs occupy 0 to 51 of the
+	 * map, which is why Pip's own four indices start at 52. */
+	code = getSourcePartVidtCont(
+		rootPartDesc,
+		interruptedPartDesc,
+		irq,
+		saveIndex,
+		state,
+		state,
+		context
+	);
+
+	switch (code) {
+	case CALLER_VIDT_IS_NULL:
+	case CALLER_VIDT_IS_NOT_PRESENT:
+	case CALLER_VIDT_IS_NOT_ACCESSIBLE:
+	case CALLER_VIDT_BLOCK_TOO_SMALL:
+	case CALLER_CONTEXT_BLOCK_NOT_FOUND:
+	case CALLER_CONTEXT_BLOCK_IS_NOT_PRESENT:
+	case CALLER_CONTEXT_BLOCK_IS_NOT_ACCESSIBLE:
+	case CALLER_CONTEXT_BLOCK_IS_NOT_WRITABLE:
+	case CALLER_CONTEXT_EXCEED_BLOCK_END:
+	case CALLER_CONTEXT_MISALIGNED:
+		/* The interrupted partition could not be saved. Deliver the
+		 * interrupt anyway, with a null save address: an interrupt the
+		 * root partition never hears about is worse than one whose
+		 * victim could not be recorded. */
+		getTargetPartVidtCont(
+			rootPartDesc,
+			interruptedPartDesc,
+			NULL,
+			irq,
+			0,
+			0,
+			NULL
+		);
+		break;
+
+	default:
+		/* The root partition has no usable context for this IRQ.
+		 * Unlike a fault there is no parent to escalate to -- the root
+		 * partition is already the target. */
+		printf("PIP: the root partition cannot take IRQ %lu\n",
+		       (unsigned long) irq);
+		break;
+	}
+
+	pipFault(CSR_READ(mcause), context->mepc);
+}
+
 void trapHandlerC(stackedContext_t *context)
 {
 	uint32_t mcause = CSR_READ(mcause);
 
 	if ((mcause & MCAUSE_INTERRUPT_BIT) != 0) {
-		/* Nothing enables an interrupt in milestone 1: mie is zeroed
-		 * in the reset path and no Xh3irq window is ever opened. One
-		 * arriving means that is no longer true, so say so rather
-		 * than resume and lose it. Section 7 is the design. */
-		printf("PIP: unexpected interrupt: mcause=0x%08lx %s\n",
-		       (unsigned long) mcause, mcauseName(mcause));
-		for (;;) {
-			// milestone 2 routes this to the root partition
+		if (MCAUSE_CODE(mcause) == MCAUSE_EXTERNAL_INTERRUPT) {
+			/* Returns only if it turned out to be spurious, in
+			 * which case the interrupted partition resumes
+			 * below. */
+			handleExternalInterrupt(context);
+		} else {
+			/* Timer and machine-software interrupts. Nothing
+			 * enables either -- mie carries only MEIE -- so one
+			 * arriving means an assumption has broken, and losing
+			 * it silently would hide that. */
+			printf("PIP: unexpected interrupt: mcause=0x%08lx"
+			       " %s\n", (unsigned long) mcause,
+			       mcauseName(mcause));
+			for (;;) {
+				// not routed anywhere by design
+			}
 		}
 	}
 

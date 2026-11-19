@@ -62,6 +62,7 @@
 #include "ADT.h"
 #include "accessctrl.h"
 #include "context.h"
+#include "csr.h"
 #include "crt0_ctx.h"
 #include "mal.h"
 #include "maldefines.h"
@@ -174,6 +175,29 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	 */
 	accessctrlInit();
 	accessctrlDump();
+
+	/*
+	 * Give every external IRQ priority 1, which is the port of ARM's
+	 * NVIC_SetPriority loop. Level 0 is left meaning "masked", so that
+	 * setIntState has something to raise meicontext.preempt above.
+	 *
+	 * Note what is *not* done: nothing is enabled. meiea stays zero, so
+	 * mip.meip can never assert and no interrupt can be delivered. That
+	 * is deliberate and it is what ARM does too -- it sets priorities and
+	 * leaves NVIC enabling to whatever later decides an IRQ is wanted.
+	 *
+	 * It also avoids a trap found at rung 2e: IRQ 25 is already pending
+	 * out of reset. Enabling everything here would deliver it before the
+	 * root partition had a VIDT slot to receive it, and the chain would
+	 * fail on Pip's very first interrupt.
+	 */
+	for (i = 0; i < (RP2350_IRQ_NUMBER + 3u) / 4u; i++) {
+		irqArrayWrite(RVCSR_MEIPRA_OFFSET, i, UINT32_C(0x1111));
+	}
+
+	/* The standard external-interrupt enable. Harmless with meiea empty,
+	 * and it means enabling an IRQ later is one write rather than two. */
+	CSR_SET(mie, RVCSR_MIE_MEIE_BITS);
 
 	updateCurPartAndActivate(getRootPartition());
 
