@@ -58,11 +58,21 @@
 
 #include <stdint.h>
 
+/* Same include dance as fault_handler.c, and for the same reason:
+ * fault_handler.h declares bool the standard way, while yield_c.h brings in
+ * ADT.h, which does "#define bool boolean". Both spell _Bool, but they are two
+ * macros of one name, so the standard one is dropped before the MAL's own
+ * definition arrives. */
 #include "context.h"
 #include "csr.h"
 #include "fault_handler.h"
 #include "stdio.h"
 #include "trap_handler.h"
+
+#undef bool
+
+#include "pip_interrupt_calls.h"
+#include "yield_c.h"
 
 /*!
  * \brief The bit of mcause that distinguishes an interrupt from an exception.
@@ -127,7 +137,7 @@ static const char *mcauseName(uint32_t mcause)
 
 /*!
  * \fn void reportPartitionFault(const stackedContext_t *context, uint32_t mcause)
- * \brief Reports a partition trap that milestone 1 cannot service.
+ * \brief Reports a partition fault before it is propagated.
  *
  * What section 6 replaces with the PMP refill, and what the fault
  * propagation chain replaces with a walk up the parent partitions. Until
@@ -141,7 +151,7 @@ static void reportPartitionFault(const stackedContext_t *context,
 {
 	uint32_t address;
 
-	printf("PIP: unhandled partition trap: mcause=%lu %s\n",
+	printf("PIP: partition fault, propagating: mcause=%lu %s\n",
 	       (unsigned long) mcause, mcauseName(mcause));
 	printf("     mepc=0x%08lx sp=0x%08lx ra=0x%08lx\n",
 	       (unsigned long) context->mepc,
@@ -170,6 +180,120 @@ static void reportPartitionFault(const stackedContext_t *context,
 	default:
 		break;
 	}
+}
+
+void __attribute__((noreturn)) propagateFault(
+	paddr currentPartDesc,
+	unsigned targetInterrupt,
+	unsigned saveIndex,
+	int_mask_t flagOnYield,
+	int_mask_t flagOnWake,
+	stackedContext_t *context
+) {
+	/* Save the faulted partition's context at saveIndex in its own VIDT,
+	 * then resume its parent from the context at targetInterrupt in the
+	 * parent's VIDT. Both halves are the yield chain's work, entered
+	 * where yield itself enters it -- a fault is a yield the partition
+	 * did not ask for. */
+	yield_return_code_t code = getParentPartDescCont(
+		currentPartDesc,
+		targetInterrupt,
+		saveIndex,
+		flagOnYield,
+		flagOnWake,
+		context
+	);
+
+	switch (code) {
+	case CALLER_VIDT_IS_NULL:
+	case CALLER_VIDT_IS_NOT_PRESENT:
+	case CALLER_VIDT_IS_NOT_ACCESSIBLE:
+	case CALLER_VIDT_BLOCK_TOO_SMALL:
+	case CALLER_CONTEXT_BLOCK_NOT_FOUND:
+	case CALLER_CONTEXT_BLOCK_IS_NOT_PRESENT:
+	case CALLER_CONTEXT_BLOCK_IS_NOT_ACCESSIBLE:
+	case CALLER_CONTEXT_BLOCK_IS_NOT_WRITABLE:
+	case CALLER_CONTEXT_EXCEED_BLOCK_END:
+	case CALLER_CONTEXT_MISALIGNED:
+		/* The fault could not be *recorded* -- the faulted partition's
+		 * VIDT or its save slot is unusable. That is no reason to
+		 * withhold the fault from the parent, which may well be the
+		 * only thing able to do something about it. Give up on saving
+		 * and deliver it anyway, with a null save address so the chain
+		 * skips that step. */
+		getTargetPartVidtCont(
+			readPDParent(currentPartDesc),
+			currentPartDesc,
+			NULL,
+			targetInterrupt,
+			flagOnYield,
+			flagOnWake,
+			NULL
+		);
+		break;
+
+	case CALLEE_IS_PARENT_OF_ROOT:
+		/* Nowhere left to go: either the root partition faulted, or a
+		 * descendant did and no ancestor could handle it. */
+		printf("PIP: the root partition has faulted\n");
+		break;
+
+	default:
+		/* The parent could not take the fault either -- its VIDT slot
+		 * for it is null, or holds a context Pip refuses to load. Try
+		 * the grandparent, and tell it this is the second failure by
+		 * saving at DOUBLE_FAULT_LEVEL rather than the ordinary index.
+		 * Recursion ends at the root, which returns
+		 * CALLEE_IS_PARENT_OF_ROOT above. */
+		printf("PIP: parent cannot handle the fault, propagating a"
+		       " double fault\n");
+		propagateFault(
+			readPDParent(currentPartDesc),
+			targetInterrupt,
+			DOUBLE_FAULT_LEVEL,
+			flagOnYield,
+			flagOnWake,
+			context
+		);
+		break;
+	}
+
+	/* Reached only when the chain above ran out of partitions to ask.
+	 * mcause still holds the original cause: no trap has been taken since,
+	 * because propagation is ordinary function calls. */
+	pipFault(CSR_READ(mcause), context->mepc);
+}
+
+/*!
+ * \fn void handlePartitionFault(stackedContext_t *context, uint32_t mcause)
+ * \brief Delivers a partition's fault to its parent.
+ *
+ * The analogue of ARM's Fault_Handler_C_Irq, which took the exception number
+ * and used it as the VIDT index. There is one trap entry here and no vector
+ * table, so every synchronous fault is delivered on FAULT_INDEX; section 7
+ * chose that, and it matches what ARM did in practice, since propagateFault
+ * lumped the fault classes together anyway.
+ *
+ * \param context The faulting partition's context.
+ * \param mcause The cause, for the report only.
+ */
+static void __attribute__((noreturn))
+handlePartitionFault(stackedContext_t *context, uint32_t mcause)
+{
+	int_mask_t state = getSelfIntState();
+	paddr partDesc = getCurPartition();
+
+	/* The same rule as ARM's: a partition that asked not to be
+	 * interrupted is saved at CLI_SAVE_INDEX, one that did not at
+	 * STI_SAVE_INDEX, so a handler can tell which it was looking at. */
+	unsigned saveIndex = (state == 0) ? CLI_SAVE_INDEX : STI_SAVE_INDEX;
+
+	reportPartitionFault(context, mcause);
+
+	propagateFault(partDesc, FAULT_INDEX, saveIndex, state, state,
+	               context);
+
+	__builtin_unreachable();
 }
 
 void trapHandlerC(stackedContext_t *context)
@@ -219,18 +343,16 @@ void trapHandlerC(stackedContext_t *context)
 		}
 
 		/* Not a partial mapping: the partition touched something it
-		 * does not have. Section 7's propagateFault() walks the parent
-		 * chain; until it exists the report is the useful behaviour. */
-		reportPartitionFault(context, mcause);
-		for (;;) {
-			// no fault propagation chain yet
-		}
+		 * does not have. Hand the fault to its parent, which may be
+		 * able to do something about it; only when no ancestor can
+		 * does Pip give up. */
+		handlePartitionFault(context, mcause);
 
 	default:
-		reportPartitionFault(context, mcause);
-		for (;;) {
-			// nothing else is serviceable in milestone 1
-		}
+		/* Illegal instruction, breakpoint, a misaligned access: not
+		 * serviceable here, but equally the partition's own business,
+		 * so the parent gets told about these too. */
+		handlePartitionFault(context, mcause);
 	}
 
 	/* Resuming the partition that trapped, with interrupts enforced on as
