@@ -180,6 +180,52 @@
  *
  * \p name is an assembler CSR mnemonic, not a number: CSR_READ(mcause).
  */
+/*
+ * --- Xh3irq, Hazard3's interrupt controller ---------------------------------
+ *
+ * Six custom CSRs, and they have to be reached by *number*: the assembler
+ * knows none of their names -- "unknown CSR `h3.meiea'" -- because they are
+ * not standard RISC-V. Hence the second set of accessors below.
+ *
+ * meiea, meipa, meifa and meipra are windowed arrays. There are up to 512
+ * external interrupts, far more than a 32-bit CSR can address, so each access
+ * carries a window index in the low five bits of the *write data* and sees
+ * sixteen bits of the array in the top half. meipra is four 4-bit priorities
+ * per window rather than sixteen single bits.
+ *
+ * The access idiom is not obvious and is taken from the pico-sdk's own
+ * hazard3.h rather than invented: a read is a csrrs whose set-mask is the
+ * index, which selects the window and returns the previous value with the
+ * window in bits 31:16. That works because the index field is a selector and
+ * not storage, so setting it writes nothing.
+ *
+ * The six CSR numbers are already declared above, from the bring-up slice
+ * that transcribed them against the SDK; only the field masks are new here.
+ */
+/*! \brief meinext: the highest-priority pending and enabled external IRQ. */
+#define RVCSR_MEINEXT_NOIRQ_BITS  UINT32_C(0x80000000)
+#define RVCSR_MEINEXT_IRQ_BITS    UINT32_C(0x000007fc)
+#define RVCSR_MEINEXT_IRQ_LSB     UINT32_C(2)
+#define RVCSR_MEINEXT_UPDATE_BITS UINT32_C(0x00000001)
+
+/*! \brief meicontext: the preemption priority, Hazard3's BASEPRI. */
+#define RVCSR_MEICONTEXT_PREEMPT_BITS UINT32_C(0x001f0000)
+#define RVCSR_MEICONTEXT_PREEMPT_LSB  UINT32_C(16)
+#define RVCSR_MEICONTEXT_CLEARTS_BITS UINT32_C(0x00000002)
+
+/*! \brief mie.meie: the standard machine external interrupt enable. */
+#define RVCSR_MIE_MEIE_BITS UINT32_C(0x00000800)
+
+/*!
+ * \brief mip.meip: the standard machine external interrupt pending flag.
+ *
+ * This, and not meinext, is what meicontext.preempt gates: measured on the
+ * board, an IRQ whose priority is below preempt is still reported by meinext
+ * but does not raise meip, so the processor never takes it. See KNOWLEDGE.md
+ * section 7.3.
+ */
+#define RVCSR_MIP_MEIP_BITS UINT32_C(0x00000800)
+
 #define CSR_READ(name)                                                        \
 	__extension__ ({                                                      \
 		uint32_t csrValue_;                                            \
@@ -242,6 +288,113 @@ static inline void fenceRw(void)
 static inline void fenceI(void)
 {
 	__asm__ volatile ("fence.i" ::: "memory");
+}
+
+
+/*
+ * Numeric-CSR accessors, for the Xh3irq registers the assembler cannot name.
+ * Separate from the macros above rather than replacing them: a named access
+ * is checked by the assembler, and losing that everywhere to accommodate six
+ * registers would be the wrong trade.
+ */
+
+/*!
+ * \brief Reads a CSR by number.
+ * \param number The CSR number. Must be a compile-time constant.
+ * \return The value read.
+ */
+#define CSR_NUM_READ(number)                                                  \
+	({                                                                     \
+		uint32_t csrNumReadValue;                                      \
+		__asm__ volatile ("csrr %0, %1"                                \
+		                  : "=r" (csrNumReadValue)                     \
+		                  : "i" (number));                             \
+		csrNumReadValue;                                               \
+	})
+
+/*! \brief Writes a CSR by number. */
+#define CSR_NUM_WRITE(number, value)                                          \
+	__asm__ volatile ("csrw %0, %1"                                        \
+	                  :                                                    \
+	                  : "i" (number), "r" (value))
+
+/*!
+ * \brief Sets bits in a CSR by number and returns its previous value.
+ *
+ * The read half matters for the windowed arrays: it is how the window index
+ * is conveyed while reading, since the index bits are a selector rather than
+ * storage.
+ */
+#define CSR_NUM_READ_SET(number, value)                                       \
+	({                                                                     \
+		uint32_t csrNumSetValue;                                        \
+		__asm__ volatile ("csrrs %0, %1, %2"                           \
+		                  : "=r" (csrNumSetValue)                      \
+		                  : "i" (number), "r" (value));                \
+		csrNumSetValue;                                                \
+	})
+
+/*! \brief Clears bits in a CSR by number. */
+#define CSR_NUM_CLEAR(number, value)                                          \
+	__asm__ volatile ("csrc %0, %1"                                        \
+	                  :                                                    \
+	                  : "i" (number), "r" (value))
+
+/*!
+ * \brief Reads one 16-bit window of an Xh3irq array.
+ * \param number The array CSR's number.
+ * \param index The window index.
+ * \return The sixteen array bits of that window.
+ */
+static inline uint32_t irqArrayRead(uint32_t number, uint32_t index)
+{
+	uint32_t previous;
+
+	/* csrrs with the index as the set-mask: selects the window, writes
+	 * nothing into it, and hands back the window in bits 31:16. */
+	switch (number) {
+	case RVCSR_MEIEA_OFFSET:
+		previous = CSR_NUM_READ_SET(RVCSR_MEIEA_OFFSET, index);
+		break;
+	case RVCSR_MEIPA_OFFSET:
+		previous = CSR_NUM_READ_SET(RVCSR_MEIPA_OFFSET, index);
+		break;
+	case RVCSR_MEIFA_OFFSET:
+		previous = CSR_NUM_READ_SET(RVCSR_MEIFA_OFFSET, index);
+		break;
+	default:
+		previous = CSR_NUM_READ_SET(RVCSR_MEIPRA_OFFSET, index);
+		break;
+	}
+
+	return previous >> 16;
+}
+
+/*!
+ * \brief Writes one 16-bit window of an Xh3irq array, replacing it.
+ * \param number The array CSR's number.
+ * \param index The window index.
+ * \param data The sixteen bits to write.
+ */
+static inline void irqArrayWrite(uint32_t number, uint32_t index,
+                                 uint32_t data)
+{
+	uint32_t word = index | (data << 16);
+
+	switch (number) {
+	case RVCSR_MEIEA_OFFSET:
+		CSR_NUM_WRITE(RVCSR_MEIEA_OFFSET, word);
+		break;
+	case RVCSR_MEIPA_OFFSET:
+		CSR_NUM_WRITE(RVCSR_MEIPA_OFFSET, word);
+		break;
+	case RVCSR_MEIFA_OFFSET:
+		CSR_NUM_WRITE(RVCSR_MEIFA_OFFSET, word);
+		break;
+	default:
+		CSR_NUM_WRITE(RVCSR_MEIPRA_OFFSET, word);
+		break;
+	}
 }
 
 #endif /* !__ASSEMBLER__ */
