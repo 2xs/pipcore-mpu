@@ -64,6 +64,7 @@
 #include "context.h"
 #include "stdio.h"
 #include "trap_handler.h"
+#include "pip_interrupt_calls.h"
 
 /*!
  * \brief Enumeration of the service numbers.
@@ -183,8 +184,21 @@ void ecallHandler(stackedContext_t *context)
 
 	case ECALL_NUMBER_YIELD:
 	case ECALL_NUMBER_GET_INT_STATE:
+		result = (uint32_t) getIntState((paddr) a0);
+		break;
+
 	case ECALL_NUMBER_GET_SELF_INT_STATE:
+		result = (uint32_t) getSelfIntState();
+		break;
+
 	case ECALL_NUMBER_SET_INT_STATE:
+		/* No result: the service returns void, and a0 keeps the
+		 * ECALL_FAILED the handler starts from, which is zero. A
+		 * partition that wants to know its state asks for it. */
+		setIntState((int_mask_t) a0);
+		result = 0;
+		break;
+
 	case ECALL_NUMBER_IN:
 	case ECALL_NUMBER_OUT:
 		/* Deferred past milestone 1, and each for its own reason.
