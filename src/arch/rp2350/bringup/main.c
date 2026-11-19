@@ -957,6 +957,193 @@ static int rungTwoD(void)
 }
 
 /*!
+ * \brief Rung 2e: the Xh3irq controller's mechanics.
+ *
+ * Interrupts are the last piece of milestone 2, and the registers behind them
+ * are nothing like the NVIC the ARM target drives. There are up to 512
+ * external IRQs, so the enable, pending, force and priority arrays are
+ * reached through 16-bit windows selected by the low bits of the write data,
+ * and a read is a csrrs whose set-mask is the window index. That idiom is
+ * from the pico-sdk's hazard3.h; this rung is where it stops being a reading
+ * of a header.
+ *
+ * All of it is M-mode and takes no interrupt: mstatus.MIE is zero throughout,
+ * so mip.meip may assert and nothing is delivered. That is the point -- the
+ * registers can be observed without the control flow moving.
+ *
+ * meifa is what makes it testable without a peripheral: software can force an
+ * IRQ pending. IRQ 20 is used because its window is 1 rather than 0, so a
+ * window index that is ignored would show up here.
+ *
+ * \return The number of unexpected results.
+ */
+static int rungTwoE(void)
+{
+	const uint32_t irq = 20;
+	uint32_t window = irq / 16;
+	uint32_t bit = UINT32_C(1) << (irq % 16);
+	uint32_t prioWindow = irq / 4;
+	uint32_t prioShift = (irq % 4) * 4;
+	uint32_t readback;
+	uint32_t next;
+	int failures = 0;
+
+	printf("rung 2e: Xh3irq, forcing IRQ %lu (window %lu, bit %lu)\n",
+	       (unsigned long) irq, (unsigned long) window,
+	       (unsigned long) (irq % 16));
+
+	/* The enable array, written and read back. A window index that was
+	 * ignored would read zero here, since window 0 is untouched. */
+	irqArrayWrite(RVCSR_MEIEA_OFFSET, window, bit);
+	readback = irqArrayRead(RVCSR_MEIEA_OFFSET, window);
+	printf("  meiea    wrote 0x%04lx reads 0x%04lx  %s\n",
+	       (unsigned long) bit, (unsigned long) readback,
+	       readback == bit ? "ok" : "UNEXPECTED");
+	failures += readback != bit;
+
+	/* And that it really is windowed: window 0 must still be empty. */
+	readback = irqArrayRead(RVCSR_MEIEA_OFFSET, 0);
+	printf("  meiea    window 0 reads 0x%04lx  %s\n",
+	       (unsigned long) readback, readback == 0 ? "ok" : "UNEXPECTED");
+	failures += readback != 0;
+
+	/* Priority 1, leaving level 0 to mean "masked" as the plan's mapping
+	 * of ARM's NVIC_SetPriority loop does. Four priorities to a window,
+	 * so the arithmetic differs from the single-bit arrays. */
+	irqArrayWrite(RVCSR_MEIPRA_OFFSET, prioWindow,
+	              UINT32_C(1) << prioShift);
+	readback = irqArrayRead(RVCSR_MEIPRA_OFFSET, prioWindow);
+	printf("  meipra   priority of IRQ %lu reads %lu  %s\n",
+	       (unsigned long) irq,
+	       (unsigned long) ((readback >> prioShift) & 0xfu),
+	       ((readback >> prioShift) & 0xfu) == 1 ? "ok" : "UNEXPECTED");
+	failures += ((readback >> prioShift) & 0xfu) != 1;
+
+	/* Nothing pending yet. */
+	readback = irqArrayRead(RVCSR_MEIPA_OFFSET, window);
+	printf("  meipa    before forcing: 0x%04lx  %s\n",
+	       (unsigned long) readback,
+	       (readback & bit) == 0 ? "ok" : "UNEXPECTED");
+	failures += (readback & bit) != 0;
+
+	/* Force it, with no peripheral involved. */
+	irqArrayWrite(RVCSR_MEIFA_OFFSET, window, bit);
+	readback = irqArrayRead(RVCSR_MEIPA_OFFSET, window);
+	printf("  meipa    after forcing:  0x%04lx  %s\n",
+	       (unsigned long) readback,
+	       (readback & bit) != 0 ? "ok" : "UNEXPECTED");
+	failures += (readback & bit) == 0;
+
+	/* meinext names the highest-priority pending and enabled IRQ, shifted
+	 * left by two so it can be used as a table offset directly. */
+	next = CSR_NUM_READ(RVCSR_MEINEXT_OFFSET);
+	printf("  meinext  0x%08lx -> irq %lu, noirq %lu  %s\n",
+	       (unsigned long) next,
+	       (unsigned long) ((next & RVCSR_MEINEXT_IRQ_BITS)
+	                        >> RVCSR_MEINEXT_IRQ_LSB),
+	       (unsigned long) ((next & RVCSR_MEINEXT_NOIRQ_BITS) != 0),
+	       ((next & RVCSR_MEINEXT_NOIRQ_BITS) == 0
+	        && ((next & RVCSR_MEINEXT_IRQ_BITS)
+	            >> RVCSR_MEINEXT_IRQ_LSB) == irq) ? "ok" : "UNEXPECTED");
+	failures += !((next & RVCSR_MEINEXT_NOIRQ_BITS) == 0
+	              && ((next & RVCSR_MEINEXT_IRQ_BITS)
+	                  >> RVCSR_MEINEXT_IRQ_LSB) == irq);
+
+	/* Reading meinext is also the acknowledge: the header says a forced
+	 * bit is cleared by a read that returns its IRQ, whether or not
+	 * meinext.update was written. Worth confirming, because it means the
+	 * handler needs no separate acknowledge -- and that a handler which
+	 * reads meinext twice loses the second IRQ. */
+	readback = irqArrayRead(RVCSR_MEIFA_OFFSET, window);
+	printf("  meifa    after reading meinext: 0x%04lx  %s\n",
+	       (unsigned long) readback,
+	       (readback & bit) == 0 ? "cleared by the read, ok"
+	                             : "STILL SET");
+	failures += (readback & bit) != 0;
+
+	/* preempt is this core's BASEPRI, and it gates mip.meip -- *not*
+	 * meinext. The header says so once read closely: "treated as not being
+	 * pending for the purposes of mip.meip". Checking meinext instead is
+	 * what this probe did at first, and it measured the wrong register.
+	 *
+	 * The order below is load-bearing, for the reason the probe above just
+	 * established: reading meinext is the acknowledge and clears the
+	 * forced bit. So mip has to be read *before* meinext, or the IRQ is
+	 * already gone and meip reads clear whatever preempt says -- which is
+	 * exactly how this probe failed on its second attempt. */
+	irqArrayWrite(RVCSR_MEIFA_OFFSET, window, bit);
+	CSR_NUM_WRITE(RVCSR_MEICONTEXT_OFFSET, 0);
+	readback = (CSR_READ(mip) & RVCSR_MIP_MEIP_BITS) != 0;
+	next = CSR_NUM_READ(RVCSR_MEINEXT_OFFSET);
+	printf("  preempt  0: meip %lu, meinext irq %lu  %s\n",
+	       (unsigned long) readback,
+	       (unsigned long) ((next & RVCSR_MEINEXT_IRQ_BITS)
+	                        >> RVCSR_MEINEXT_IRQ_LSB),
+	       readback != 0 ? "pending, ok" : "UNEXPECTED");
+	failures += readback == 0;
+
+	irqArrayWrite(RVCSR_MEIFA_OFFSET, window, bit);
+	CSR_NUM_WRITE(RVCSR_MEICONTEXT_OFFSET,
+	              UINT32_C(2) << RVCSR_MEICONTEXT_PREEMPT_LSB);
+	readback = (CSR_READ(mip) & RVCSR_MIP_MEIP_BITS) != 0;
+	next = CSR_NUM_READ(RVCSR_MEINEXT_OFFSET);
+	printf("  preempt  2: meip %lu, meinext irq %lu  %s\n",
+	       (unsigned long) readback,
+	       (unsigned long) ((next & RVCSR_MEINEXT_IRQ_BITS)
+	                        >> RVCSR_MEINEXT_IRQ_LSB),
+	       readback == 0
+	               ? "meip suppressed while meinext still names it, ok"
+	               : "UNEXPECTED");
+	failures += readback != 0;
+
+	/* And finally the delivery path: does a pending external interrupt
+	 * actually reach the trap handler from U-mode?
+	 *
+	 * Everything above observed registers with mstatus.MIE clear, so
+	 * nothing was ever taken. Here the IRQ is left forced and enabled,
+	 * MPIE is set so that mret enables MIE, and mie.meie is set -- the
+	 * three things the kernel's boot path and loadContext between them
+	 * arrange. The probe ecalls immediately, so if the interrupt does not
+	 * win the race the mcause comes back 8 instead.
+	 */
+	irqArrayWrite(RVCSR_MEIPRA_OFFSET, prioWindow,
+	              UINT32_C(1) << prioShift);
+	irqArrayWrite(RVCSR_MEIEA_OFFSET, window, bit);
+	irqArrayWrite(RVCSR_MEIFA_OFFSET, window, bit);
+	CSR_NUM_WRITE(RVCSR_MEICONTEXT_OFFSET, 0);
+	CSR_SET(mstatus, RVCSR_MSTATUS_MPIE_BITS);
+	CSR_SET(mie, RVCSR_MIE_MEIE_BITS);
+
+	{
+		uint32_t mcause = bringupRunInUser(
+			(uint32_t) (uintptr_t) bringupProbeEcall,
+			(uint32_t) (uintptr_t) &__rootStackTop, 0);
+		uint32_t expected = UINT32_C(0x80000000)
+		                  | UINT32_C(11);
+
+		printf("  delivery U-mode mcause=0x%08lx  %s\n",
+		       (unsigned long) mcause,
+		       mcause == expected
+		               ? "external interrupt taken, ok"
+		               : (mcause == RVCSR_MCAUSE_CODE_VALUE_U_ECALL
+		                  ? "the ecall won: NOT delivered"
+		                  : "UNEXPECTED"));
+		failures += mcause != expected;
+	}
+
+	CSR_CLEAR(mie, RVCSR_MIE_MEIE_BITS);
+
+	/* Leave nothing behind: a stale enable or force would change what
+	 * later rungs, and the kernel, see. */
+	CSR_NUM_WRITE(RVCSR_MEICONTEXT_OFFSET, 0);
+	irqArrayWrite(RVCSR_MEIFA_OFFSET, window, 0);
+	irqArrayWrite(RVCSR_MEIEA_OFFSET, window, 0);
+	irqArrayWrite(RVCSR_MEIPRA_OFFSET, prioWindow, 0);
+
+	return failures;
+}
+
+/*!
  * \brief Rung 3: an ecall round trip.
  * \return 0 if the partition made progress past its first ecall.
  */
@@ -1006,6 +1193,7 @@ void Boot_Handler(void)
 	failures += rungTwoB();
 	failures += rungTwoC();
 	failures += rungTwoD();
+	failures += rungTwoE();
 	failures += rungThree();
 
 	if (failures == 0) {
