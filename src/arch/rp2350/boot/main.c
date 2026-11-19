@@ -187,5 +187,12 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	       (unsigned long) contextReadRegister(&rootPartCtx, RV_REG_A0));
 	pmpDump();
 
-	loadContext(&rootPartCtx);
+	/* Interrupts enforced on, which is what this path has always done.
+	 * switchContextCont() applies the real rule -- only the root partition
+	 * may ask not to be interrupted, and only by presenting zero pipflags
+	 * -- and by that rule the root partition at boot, whose pipflags are
+	 * zero, would get a zero here. It makes no difference yet: mie is zero
+	 * and no Xh3irq window is open, so nothing can be delivered either way.
+	 * Section 7's interrupt slice is where this starts to matter. */
+	loadContext(&rootPartCtx, 1);
 }

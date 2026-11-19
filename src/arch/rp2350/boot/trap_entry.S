@@ -177,7 +177,7 @@ trapEntry:
 .size trapEntry, . - trapEntry
 
 /*
- * void loadContext(stackedContext_t *context)
+ * void loadContext(stackedContext_t *context, uint32_t enforceInterrupts)
  *
  * Enters U-mode with the given context. Does not return.
  *
@@ -185,6 +185,11 @@ trapEntry:
  * to hand-rebuild the hardware exception frame at sp-0x20 or sp-0x68 and
  * honour CCR.STKALIGN. Nothing is stacked by hardware here, so restoring a
  * context is just the reverse of saving one.
+ *
+ * a1 decides whether the partition runs with interrupts enabled. It is a
+ * kernel decision and never the partition's: MPIE is masked out of the
+ * restored mstatus, so a partition cannot enable interrupts for itself by
+ * crafting the context it asks to be resumed from.
  */
 .p2align 2
 .globl loadContext
@@ -193,15 +198,19 @@ loadContext:
 	lw	t0, CONTEXT_OFFSET_MEPC(a0)
 	csrw	mepc, t0
 
-	/* MPP = 0 so that mret enters U-mode, MPIE = 1 so that interrupts are
-	 * enabled once it does, and MPRV = 0 so that M-mode's own loads and
-	 * stores are never reinterpreted with U-mode privilege. The rest of
-	 * the saved mstatus is carried through unchanged. */
+	/* MPP = 0 so that mret enters U-mode, and MPRV = 0 so that M-mode's own
+	 * loads and stores are never reinterpreted with U-mode privilege. MPIE
+	 * is cleared here and set below only if a1 says so, which is what keeps
+	 * the interrupt decision out of the partition's hands. The rest of the
+	 * saved mstatus is carried through unchanged. */
 	lw	t0, CONTEXT_OFFSET_MSTATUS(a0)
-	li	t1, ~(RVCSR_MSTATUS_MPP_BITS | RVCSR_MSTATUS_MPRV_BITS)
+	li	t1, ~(RVCSR_MSTATUS_MPP_BITS | RVCSR_MSTATUS_MPRV_BITS \
+		      | RVCSR_MSTATUS_MPIE_BITS)
 	and	t0, t0, t1
+	beqz	a1, .LnoInterrupts
 	li	t1, RVCSR_MSTATUS_MPIE_BITS
 	or	t0, t0, t1
+.LnoInterrupts:
 	csrw	mstatus, t0
 
 	/* Pip never nests kernel entries -- the ARM target reloads

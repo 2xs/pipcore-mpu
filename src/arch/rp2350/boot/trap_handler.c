@@ -233,7 +233,11 @@ void trapHandlerC(stackedContext_t *context)
 		}
 	}
 
-	loadContext(context);
+	/* Resuming the partition that trapped, with interrupts enforced on as
+	 * this path has always done. The rule switchContextCont() applies
+	 * belongs here too once interrupts exist; until then mie is zero and
+	 * the flag decides nothing. */
+	loadContext(context, 1);
 }
 
 void pipFault(uint32_t mcause, uint32_t mepc)

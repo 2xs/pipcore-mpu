@@ -71,14 +71,23 @@ void __attribute__((noreturn)) trapHandlerC(stackedContext_t *context);
 void __attribute__((noreturn)) pipFault(uint32_t mcause, uint32_t mepc);
 
 /*!
- * \fn void loadContext(stackedContext_t *context)
+ * \fn void loadContext(stackedContext_t *context, uint32_t enforceInterrupts)
  * \brief Enters U-mode with the given context. Does not return.
  *
  * Defined in trap_entry.S.
  *
+ * MPIE is masked out of the restored mstatus and set only from
+ * \p enforceInterrupts, never from the saved context. The saved mstatus
+ * belongs to a partition, so letting it decide would let a partition enable
+ * interrupts for itself; the decision stays the kernel's.
+ *
  * \param context The context to resume.
+ * \param enforceInterrupts Non-zero to run the partition with interrupts
+ *        enabled. Only the root partition is ever given zero, and only when
+ *        it asked for it -- see switchContextCont().
  */
-void __attribute__((noreturn)) loadContext(stackedContext_t *context);
+void __attribute__((noreturn)) loadContext(stackedContext_t *context,
+                                           uint32_t enforceInterrupts);
 
 /*!
  * \fn void ecallHandler(stackedContext_t *context)
