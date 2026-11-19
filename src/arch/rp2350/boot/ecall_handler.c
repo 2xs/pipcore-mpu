@@ -65,6 +65,7 @@
 #include "stdio.h"
 #include "trap_handler.h"
 #include "pip_interrupt_calls.h"
+#include "yield_c.h"
 
 /*!
  * \brief Enumeration of the service numbers.
@@ -110,6 +111,8 @@ void ecallHandler(stackedContext_t *context)
 	uint32_t a0 = contextReadRegister(context, RV_REG_A0);
 	uint32_t a1 = contextReadRegister(context, RV_REG_A1);
 	uint32_t a2 = contextReadRegister(context, RV_REG_A2);
+	uint32_t a3 = contextReadRegister(context, RV_REG_A3);
+	uint32_t a4 = contextReadRegister(context, RV_REG_A4);
 	uint32_t result = ECALL_FAILED;
 
 	/* a7 is a register the partition picks, not a bounded immediate, so
@@ -183,6 +186,19 @@ void ecallHandler(stackedContext_t *context)
 		break;
 
 	case ECALL_NUMBER_YIELD:
+		/* The only service that takes five arguments, which is why the
+		 * handler reads a3 and a4 at all.
+		 *
+		 * It usually does not return: a successful yield ends in
+		 * loadContext(), which enters the callee and never comes back
+		 * here. A return means the chain refused, and the numbered
+		 * reason goes back in a0 like any other result -- so the
+		 * caller resumes where it was, told why.
+		 */
+		result = (uint32_t) yieldGlue(context, (paddr) a0, a1, a2, a3,
+		                              a4);
+		break;
+
 	case ECALL_NUMBER_GET_INT_STATE:
 		result = (uint32_t) getIntState((paddr) a0);
 		break;
