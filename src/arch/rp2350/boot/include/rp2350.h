@@ -135,6 +135,16 @@ static inline void mmioWrite(uint32_t addr, uint32_t value)
 #define IO_BANK0_GPIO0_CTRL_OFFSET UINT32_C(0x00000004)
 #define IO_BANK0_GPIO1_CTRL_OFFSET UINT32_C(0x0000000c)
 
+/* GPIO2 upwards are not used by the boot layer. They are transcribed for the
+ * register whitelist of regid.h, which hands them to the root partition: one
+ * register per pin, so exposing these cannot reach GPIO0 or GPIO1. */
+#define IO_BANK0_GPIO2_CTRL_OFFSET UINT32_C(0x00000014)
+#define IO_BANK0_GPIO3_CTRL_OFFSET UINT32_C(0x0000001c)
+#define IO_BANK0_GPIO4_CTRL_OFFSET UINT32_C(0x00000024)
+#define IO_BANK0_GPIO5_CTRL_OFFSET UINT32_C(0x0000002c)
+#define IO_BANK0_GPIO6_CTRL_OFFSET UINT32_C(0x00000034)
+#define IO_BANK0_GPIO7_CTRL_OFFSET UINT32_C(0x0000003c)
+
 #define IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB            UINT32_C(0)
 #define IO_BANK0_GPIO0_CTRL_FUNCSEL_VALUE_UART0_TX UINT32_C(0x02)
 #define IO_BANK0_GPIO1_CTRL_FUNCSEL_VALUE_UART0_RX UINT32_C(0x02)
@@ -143,6 +153,14 @@ static inline void mmioWrite(uint32_t addr, uint32_t value)
 
 #define PADS_BANK0_GPIO0_OFFSET UINT32_C(0x00000004)
 #define PADS_BANK0_GPIO1_OFFSET UINT32_C(0x00000008)
+
+/* As above: for the whitelist, not for the boot layer. */
+#define PADS_BANK0_GPIO2_OFFSET UINT32_C(0x0000000c)
+#define PADS_BANK0_GPIO3_OFFSET UINT32_C(0x00000010)
+#define PADS_BANK0_GPIO4_OFFSET UINT32_C(0x00000014)
+#define PADS_BANK0_GPIO5_OFFSET UINT32_C(0x00000018)
+#define PADS_BANK0_GPIO6_OFFSET UINT32_C(0x0000001c)
+#define PADS_BANK0_GPIO7_OFFSET UINT32_C(0x00000020)
 
 #define PADS_BANK0_GPIO0_ISO_BITS UINT32_C(0x00000100)
 #define PADS_BANK0_GPIO0_OD_BITS  UINT32_C(0x00000080)
@@ -171,7 +189,36 @@ static inline void mmioWrite(uint32_t addr, uint32_t value)
 
 /* --- sysinfo.h --------------------------------------------------------- */
 
-#define SYSINFO_CHIP_ID_OFFSET UINT32_C(0x00000000)
+#define SYSINFO_CHIP_ID_OFFSET       UINT32_C(0x00000000)
+#define SYSINFO_PACKAGE_SEL_OFFSET   UINT32_C(0x00000004)
+#define SYSINFO_PLATFORM_OFFSET      UINT32_C(0x00000008)
+#define SYSINFO_GITREF_RP2350_OFFSET UINT32_C(0x00000014)
+
+/* --- sio.h ------------------------------------------------------------- */
+
+/*
+ * The GPIO output registers of the single-cycle I/O block, for the whitelist.
+ * The boot layer does not use SIO: GPIO0 and GPIO1 are muxed to UART0, and a
+ * pin's pad mux, not SIO, decides whether SIO drives it.
+ *
+ * These are bank-wide, one bit per GPIO, so word granularity gives no
+ * per-pin split here -- unlike IO_BANK0 and PADS_BANK0 above. What confines
+ * them is the pad mux: a partition can only select the SIO function on the
+ * pins whose GPIOn_CTRL it has, so a write here reaches GPIO2 to GPIO7 and
+ * nothing else.
+ *
+ * The SET, CLR and XOR registers are separate registers, not the REG_ALIAS
+ * windows above, and are exposed so that a partition never has to
+ * read-modify-write a bank-wide register.
+ */
+#define SIO_GPIO_OUT_OFFSET     UINT32_C(0x00000010)
+#define SIO_GPIO_OUT_SET_OFFSET UINT32_C(0x00000018)
+#define SIO_GPIO_OUT_CLR_OFFSET UINT32_C(0x00000020)
+#define SIO_GPIO_OUT_XOR_OFFSET UINT32_C(0x00000028)
+#define SIO_GPIO_OE_OFFSET      UINT32_C(0x00000030)
+#define SIO_GPIO_OE_SET_OFFSET  UINT32_C(0x00000038)
+#define SIO_GPIO_OE_CLR_OFFSET  UINT32_C(0x00000040)
+#define SIO_GPIO_OE_XOR_OFFSET  UINT32_C(0x00000048)
 
 /* --- accessctrl.h ------------------------------------------------------ */
 

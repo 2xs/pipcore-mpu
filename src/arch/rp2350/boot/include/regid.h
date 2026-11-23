@@ -1,0 +1,208 @@
+/*******************************************************************************/
+/*  © Université de Lille, The Pip Development Team (2015-2025)                */
+/*  Copyright (C) 2020-2025 Orange                                             */
+/*                                                                             */
+/*  This software is a computer program whose purpose is to run a minimal,     */
+/*  hypervisor relying on proven properties such as memory isolation.          */
+/*                                                                             */
+/*  This software is governed by the CeCILL license under French law and       */
+/*  abiding by the rules of distribution of free software.  You can  use,      */
+/*  modify and/ or redistribute the software under the terms of the CeCILL     */
+/*  license as circulated by CEA, CNRS and INRIA at the following URL          */
+/*  "http://www.cecill.info".                                                  */
+/*                                                                             */
+/*  As a counterpart to the access to the source code and  rights to copy,     */
+/*  modify and redistribute granted by the license, users are provided only    */
+/*  with a limited warranty  and the software's author,  the holder of the     */
+/*  economic rights,  and the successive licensors  have only  limited         */
+/*  liability.                                                                 */
+/*                                                                             */
+/*  In this respect, the user's attention is drawn to the risks associated     */
+/*  with loading,  using,  modifying and/or developing or reproducing the      */
+/*  software by the user in light of its specific status of free software,     */
+/*  that may mean  that it is complicated to manipulate,  and  that  also      */
+/*  therefore means  that it is reserved for developers  and  experienced      */
+/*  professionals having in-depth computer knowledge. Users are therefore      */
+/*  encouraged to load and test the software's suitability as regards their    */
+/*  requirements in conditions enabling the security of their systems and/or   */
+/*  data to be ensured and,  more generally, to use and operate it in the      */
+/*  same conditions as regards security.                                       */
+/*                                                                             */
+/*  The fact that you are presently reading this means that you have had       */
+/*  knowledge of the CeCILL license and that you accept its terms.             */
+/*******************************************************************************/
+
+/*!
+ * \file regid.h
+ * \brief The register whitelist: which registers in and out may reach, and
+ *        the IDs by which a partition names them.
+ *
+ * The macro protocol is the ARM target's, unchanged. Each instance is a macro
+ * taking a base address and two expanders, and lists its registers as
+ * macro(ID, REG, accessor, base, offset) -- the first entry through
+ * macro_a, the rest through macro_b. The instance list is then expanded three
+ * times: twice here, into the ID enum and into the per-instance index
+ * aliases, and once in register.c into the accessor table. One list, three
+ * expansions, so an ID cannot name a different register than the table
+ * dispatches on.
+ *
+ * Two things differ from the ARM file.
+ *
+ * The bases and offsets are the pico-sdk's own macro names rather than
+ * literals. src/arch/rp2350/test/check-sdk-regs.sh compiles every vendor-named
+ * macro in rp2350.h on both sides and diffs the values, so every address in
+ * this whitelist is checked against the SDK. The nRF52832 offsets in the ARM
+ * regid.h are hand-transcribed with nothing checking them.
+ *
+ * The whitelist is curated rather than exhaustive. The ARM one is close to
+ * the whole chip, 33 instances including the radio; this one names what the
+ * root partition has a use for, because on this target some registers break
+ * isolation outright if a partition can reach them. The access is performed
+ * by Pip, in M-mode, hence Secure-Privileged, so ACCESSCTRL is not a second
+ * gate behind this one -- accessctrl.c deliberately leaves SP set on every
+ * target. This whitelist is the only gate there is.
+ *
+ * What is deliberately absent, and why:
+ *
+ *     DMA          The one bus master the PMP cannot constrain. Its
+ *                  registers are a read and write of all of memory,
+ *                  Pip's own included, with the PMP never consulted.
+ *                  (The ARM whitelist exposes NRF_RADIO_RADIO.PACKETPTR,
+ *                  which is an EasyDMA pointer, so it appears to have
+ *                  this hole already. Not reproduced here.)
+ *
+ *     ACCESSCTRL   Reachable only because in and out run in M-mode, which
+ *                  is exactly why it must not be: it would launder a
+ *                  write U-mode cannot make, and could reopen ROM or
+ *                  clear Pip's own SP.
+ *
+ *     XIP_CTRL,    Reconfiguring the flash window or its timing can make
+ *     XIP_QMI      Pip's own code unreadable.
+ *
+ *     RESETS,      Chip-wide, and an access here is word-granular, so
+ *     CLOCKS       there is no way to hand over one peripheral's bit.
+ *                  A partition could hold UART0 in reset or stop
+ *                  clk_peri. Pip takes a peripheral out of reset on the
+ *                  whitelist's behalf instead; see initialize_hardware.c.
+ *
+ *     UART0        Pip's own console. A partition writing it corrupts the
+ *                  kernel's trace. (The ARM whitelist exposes the UART
+ *                  its own stdio backend uses.)
+ *
+ * Word granularity is the rule that decides most of these: an entry is one
+ * 32-bit register, so a register whose bits belong to more than one owner can
+ * never be whitelisted. Where the hardware splits per unit -- IO_BANK0 and
+ * PADS_BANK0 have one register per pin -- the rule costs nothing.
+ *
+ * This is a starter set, not a ceiling. Adding a peripheral means adding its
+ * vendor-named offsets to rp2350.h, an instance macro here, and a line to
+ * EXPAND_INSTANCE_LIST_AS.
+ */
+
+#ifndef REGID_H
+#define REGID_H
+
+#include "rp2350.h"
+
+#define EXPAND_AS_INDEX(id, reg, ...) \
+	PIP_##id##_##reg##_INDEX
+
+#define EXPAND_AS_INDEX_BASE(id, reg, ...) \
+	PIP_##id##_##reg##_INDEX = 0
+
+#define EXPAND_AS_REGISTER(id, reg, ...) \
+	PIP_##id##_##reg
+
+#define EXPAND_AS_REGISTER_BASE(id, reg, ...) \
+	PIP_##id##_BASE, \
+	PIP_##id##_##reg = PIP_##id##_BASE
+
+#define EXPAND_INSTANCE_AS_INDEX(inst, base) \
+	inst(base, EXPAND_AS_INDEX_BASE, EXPAND_AS_INDEX)
+
+#define EXPAND_INSTANCE_AS_REGISTER(inst, base) \
+	inst(base, EXPAND_AS_REGISTER_BASE, EXPAND_AS_REGISTER)
+
+/* ========================================================================= */
+/* The instances.                                                            */
+/* ========================================================================= */
+
+/*
+ * SYSINFO. Read-only through registerAccessRead: nothing here is a control.
+ * CHIP_ID is also what the boot trace prints, which makes it the one register
+ * whose value through in can be checked against a value Pip printed itself.
+ */
+#define RP2350_SYSINFO_INSTANCE(base, macro_a, macro_b) \
+	macro_a(RP2350_SYSINFO, CHIP_ID, registerAccessRead, base, SYSINFO_CHIP_ID_OFFSET), \
+	macro_b(RP2350_SYSINFO, PACKAGE_SEL, registerAccessRead, base, SYSINFO_PACKAGE_SEL_OFFSET), \
+	macro_b(RP2350_SYSINFO, PLATFORM, registerAccessRead, base, SYSINFO_PLATFORM_OFFSET), \
+	macro_b(RP2350_SYSINFO, GITREF_RP2350, registerAccessRead, base, SYSINFO_GITREF_RP2350_OFFSET)
+
+/*
+ * IO_BANK0, the pad mux. One register per pin, so this grants GPIO2 to GPIO7
+ * and cannot reach GPIO0 or GPIO1, which are muxed to Pip's UART0.
+ */
+#define RP2350_IO_BANK0_INSTANCE(base, macro_a, macro_b) \
+	macro_a(RP2350_IO_BANK0, GPIO2_CTRL, registerAccessReadWrite, base, IO_BANK0_GPIO2_CTRL_OFFSET), \
+	macro_b(RP2350_IO_BANK0, GPIO3_CTRL, registerAccessReadWrite, base, IO_BANK0_GPIO3_CTRL_OFFSET), \
+	macro_b(RP2350_IO_BANK0, GPIO4_CTRL, registerAccessReadWrite, base, IO_BANK0_GPIO4_CTRL_OFFSET), \
+	macro_b(RP2350_IO_BANK0, GPIO5_CTRL, registerAccessReadWrite, base, IO_BANK0_GPIO5_CTRL_OFFSET), \
+	macro_b(RP2350_IO_BANK0, GPIO6_CTRL, registerAccessReadWrite, base, IO_BANK0_GPIO6_CTRL_OFFSET), \
+	macro_b(RP2350_IO_BANK0, GPIO7_CTRL, registerAccessReadWrite, base, IO_BANK0_GPIO7_CTRL_OFFSET)
+
+/*
+ * PADS_BANK0, the pad electricals. One register per pin, as above.
+ */
+#define RP2350_PADS_BANK0_INSTANCE(base, macro_a, macro_b) \
+	macro_a(RP2350_PADS_BANK0, GPIO2, registerAccessReadWrite, base, PADS_BANK0_GPIO2_OFFSET), \
+	macro_b(RP2350_PADS_BANK0, GPIO3, registerAccessReadWrite, base, PADS_BANK0_GPIO3_OFFSET), \
+	macro_b(RP2350_PADS_BANK0, GPIO4, registerAccessReadWrite, base, PADS_BANK0_GPIO4_OFFSET), \
+	macro_b(RP2350_PADS_BANK0, GPIO5, registerAccessReadWrite, base, PADS_BANK0_GPIO5_OFFSET), \
+	macro_b(RP2350_PADS_BANK0, GPIO6, registerAccessReadWrite, base, PADS_BANK0_GPIO6_OFFSET), \
+	macro_b(RP2350_PADS_BANK0, GPIO7, registerAccessReadWrite, base, PADS_BANK0_GPIO7_OFFSET)
+
+/*
+ * SIO, the single-cycle I/O block's GPIO drive. Bank-wide registers, which
+ * the word-granularity rule would normally exclude -- what makes them safe is
+ * that the pad mux, not SIO, decides whether SIO drives a pin, and a
+ * partition can only select the SIO function on the pins IO_BANK0 gave it
+ * above. The boot layer drives no pin through SIO at all.
+ */
+#define RP2350_SIO_INSTANCE(base, macro_a, macro_b) \
+	macro_a(RP2350_SIO, GPIO_OUT, registerAccessReadWrite, base, SIO_GPIO_OUT_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OUT_SET, registerAccessWrite, base, SIO_GPIO_OUT_SET_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OUT_CLR, registerAccessWrite, base, SIO_GPIO_OUT_CLR_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OUT_XOR, registerAccessWrite, base, SIO_GPIO_OUT_XOR_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OE, registerAccessReadWrite, base, SIO_GPIO_OE_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OE_SET, registerAccessWrite, base, SIO_GPIO_OE_SET_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OE_CLR, registerAccessWrite, base, SIO_GPIO_OE_CLR_OFFSET), \
+	macro_b(RP2350_SIO, GPIO_OE_XOR, registerAccessWrite, base, SIO_GPIO_OE_XOR_OFFSET)
+
+#define EXPAND_INSTANCE_LIST_AS(macro)                        \
+	macro( RP2350_SYSINFO_INSTANCE,    SYSINFO_BASE    ), \
+	macro( RP2350_IO_BANK0_INSTANCE,   IO_BANK0_BASE   ), \
+	macro( RP2350_PADS_BANK0_INSTANCE, PADS_BANK0_BASE ), \
+	macro( RP2350_SIO_INSTANCE,        SIO_BASE        )
+
+/*!
+ * \brief The register IDs, and the per-instance index aliases.
+ *
+ * Three kinds of enumerator come out of this, as on ARM:
+ *
+ *     PIP_<instance>_<register>        the ID to pass to in or out
+ *     PIP_<instance>_BASE             the ID of that instance's first
+ *                                     register
+ *     PIP_<instance>_<register>_INDEX that register's position within its
+ *                                     own instance, counting from zero
+ *
+ * so a partition can either name a register outright or walk an instance as
+ * PIP_<instance>_BASE + <index>. ARRAY_SIZE separates the two runs and is
+ * the size of the table in register.c.
+ */
+enum {
+	EXPAND_INSTANCE_LIST_AS(EXPAND_INSTANCE_AS_REGISTER),
+	ARRAY_SIZE,
+	EXPAND_INSTANCE_LIST_AS(EXPAND_INSTANCE_AS_INDEX),
+};
+
+#endif /* REGID_H */

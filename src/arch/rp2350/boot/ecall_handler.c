@@ -61,6 +61,7 @@
  * as well. */
 #include "ADT.h"
 #include "Services.h"
+#include "accessor.h"
 #include "context.h"
 #include "stdio.h"
 #include "trap_handler.h"
@@ -215,18 +216,31 @@ void ecallHandler(stackedContext_t *context)
 		result = 0;
 		break;
 
-	case ECALL_NUMBER_IN:
+	case ECALL_NUMBER_IN: {
+		uint32_t value = 0;
+
+		in(context, a0, &value);
+
+		/* in() returns only when the read happened: a refusal is
+		 * propagated to the parent as a fault and does not come back
+		 * here. So the value read can be the result, in a0 like every
+		 * other service's, with no failure code to confuse it with.
+		 *
+		 * The ARM target put it in r1 instead, because its dispatcher
+		 * handed in() a pointer into the saved frame and r0 held the
+		 * ID. Nothing here does, and the RISC-V ABI's result register
+		 * is a0. */
+		result = value;
+		break;
+	}
+
 	case ECALL_NUMBER_OUT:
-		/* Deferred past milestone 1, and each for its own reason.
-		 * yield and the interrupt-state calls need the VIDT and fault
-		 * propagation chain of section 7; in and out need the RP2350
-		 * register whitelist of section 9, which has no equivalent of
-		 * the ARM target's regid.h yet. The numbers are reserved here
-		 * so that a partition calling one fails cleanly instead of
-		 * being told the number does not exist. */
-		printf("PIP: service %lu is not implemented on this target"
-		       " yet\n", (unsigned long) number);
-		result = ECALL_FAILED;
+		/* The value to write is a1, read into a local above rather
+		 * than reached through a pointer into the saved frame. Like
+		 * setIntState, out() returns nothing, so a0 keeps the
+		 * ECALL_FAILED it started from -- a refused out does not
+		 * return at all. */
+		out(context, a0, &a1);
 		break;
 
 	default:

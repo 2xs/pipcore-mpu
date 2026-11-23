@@ -74,7 +74,7 @@ trap 'rm -rf "${work}"' EXIT
 {
     echo '#define _u(x) x ## u'
     for header in addressmap resets xosc clocks io_bank0 pads_bank0 uart rvcsr \
-                  sysinfo accessctrl
+                  sysinfo accessctrl sio
     do
         printf '#include "hardware/regs/%s.h"\n' "${header}"
     done
