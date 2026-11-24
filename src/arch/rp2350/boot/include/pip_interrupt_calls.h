@@ -78,6 +78,24 @@ void setIntState(
 );
 
 /*!
+ * \brief Makes the hardware agree with the current partition's recorded
+ *        interrupt state.
+ *
+ * meicontext.preempt is the hardware half of a partition's interrupt state,
+ * the way BASEPRI is on the ARM target. setIntState() is not the only thing
+ * that has to write it: every entry into U-mode has to, because a context
+ * load changes the recorded state without going through setIntState, and
+ * because preempt is one global register that a partition which never wrote
+ * it would otherwise inherit from whichever partition did.
+ *
+ * Call it immediately before every loadContext(), after the partition being
+ * entered is the current one and its state has been recorded.
+ */
+void applySelfIntState(
+	void
+);
+
+/*!
  * \brief Sets the interrupt state of the current partition.
  *
  * \param interruptState The interrupt state to set for the current

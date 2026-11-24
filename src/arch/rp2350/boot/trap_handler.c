@@ -463,9 +463,21 @@ void trapHandlerC(stackedContext_t *context)
 	}
 
 	/* Resuming the partition that trapped, with interrupts enforced on as
-	 * this path has always done. The rule switchContextCont() applies
-	 * belongs here too once interrupts exist; until then mie is zero and
-	 * the flag decides nothing. */
+	 * this path has always done: this is a return to a partition in the
+	 * middle of its own execution, so mstatus.MPIE is not the mask to use
+	 * -- the partition did not ask to be suspended and must not come back
+	 * with interrupts off until its next context load. What carries the
+	 * masking here is meicontext.preempt, which applySelfIntState() sets
+	 * from the recorded state.
+	 *
+	 * Idempotent on every path that reaches here today: nothing in a trap
+	 * that returns to the same partition changes its recorded state except
+	 * setIntState, which writes the hardware itself. It is here so that
+	 * the invariant is maintained at the entry into U-mode rather than at
+	 * each writer of the field, which is where ARM keeps it too -- inside
+	 * its context loaders rather than beside its BASEPRI users. */
+	applySelfIntState();
+
 	loadContext(context, 1);
 }
 

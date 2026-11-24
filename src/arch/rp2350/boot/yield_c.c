@@ -690,6 +690,15 @@ yield_return_code_t switchContextCont(
 		enforceInterrupts = 0;
 	}
 
+	/* The other half of the same decision, and the half ARM makes inside
+	 * its context loaders: mstatus.MPIE below is what stops an interrupt
+	 * arriving at all, meicontext.preempt is what stops one being
+	 * delivered to a partition that asked not to be. applySelfIntState()
+	 * derives it from the state just recorded above, which makes it
+	 * equivalent to enforceInterrupts here by construction -- both come
+	 * from "is this the root partition, and are its pipflags zero". */
+	applySelfIntState();
+
 	loadContext(ctx, enforceInterrupts);
 
 	/* Not reached: loadContext() does not return. Present because the

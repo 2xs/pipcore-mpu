@@ -68,6 +68,7 @@
 #include "maldefines.h"
 #include "memlayout.h"
 #include "pip_crt0_ctx_data.h"
+#include "pip_interrupt_calls.h"
 #include "pmp.h"
 #include "stdio.h"
 #include "trap_handler.h"
@@ -211,12 +212,16 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	       (unsigned long) contextReadRegister(&rootPartCtx, RV_REG_A0));
 	pmpDump();
 
-	/* Interrupts enforced on, which is what this path has always done.
-	 * switchContextCont() applies the real rule -- only the root partition
-	 * may ask not to be interrupted, and only by presenting zero pipflags
-	 * -- and by that rule the root partition at boot, whose pipflags are
-	 * zero, would get a zero here. It makes no difference yet: mie is zero
-	 * and no Xh3irq window is open, so nothing can be delivered either way.
-	 * Section 7's interrupt slice is where this starts to matter. */
+	/* The hardware half of the root partition's interrupt state, so that
+	 * the invariant holds from the very first entry into U-mode rather
+	 * than from its first setIntState(): the field says zero out of
+	 * malInit(), so this masks, and nothing else would have until the
+	 * partition happened to write the field itself.
+	 *
+	 * mstatus.MPIE stays enforced on, which is what this path has always
+	 * done and is the same choice trap_handler.c makes: the masking the
+	 * recorded state asks for is carried by preempt. */
+	applySelfIntState();
+
 	loadContext(&rootPartCtx, 1);
 }
