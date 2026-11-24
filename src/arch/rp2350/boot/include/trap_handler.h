@@ -65,6 +65,12 @@ void __attribute__((noreturn)) trapHandlerC(stackedContext_t *context);
  * pointer, because when Pip faults there is no partition context to pass: the
  * stub saves nothing on that path, there being nothing to resume.
  *
+ * Reached from trap_entry.S and from nowhere else, and that is the point of
+ * it: "trap in M-mode" is a claim about what happened, not a way to stop. A
+ * terminal path that is not a kernel trap prints its own report and stops on
+ * its own -- see the tails of propagateFault() and handleExternalInterrupt(),
+ * which both used to come through here and both described the wrong event.
+ *
  * \param mcause The cause of the trap.
  * \param mepc The address of the faulting instruction.
  */

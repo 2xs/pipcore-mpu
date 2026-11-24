@@ -185,6 +185,21 @@ static void reportPartitionFault(const stackedContext_t *context,
 	}
 }
 
+/*!
+ * \fn void pipStop(void)
+ * \brief Stops the core. Does not return.
+ *
+ * The three terminal paths in this file share the spin and nothing else: each
+ * prints its own report first, because each is a different event. Only one of
+ * them is a trap taken in M-mode, which is what pipFault() names.
+ */
+static void __attribute__((noreturn)) pipStop(void)
+{
+	for (;;) {
+		// deliberately no return path
+	}
+}
+
 void __attribute__((noreturn)) propagateFault(
 	paddr currentPartDesc,
 	unsigned targetInterrupt,
@@ -261,10 +276,22 @@ void __attribute__((noreturn)) propagateFault(
 		break;
 	}
 
-	/* Reached only when the chain above ran out of partitions to ask.
-	 * mcause still holds the original cause: no trap has been taken since,
-	 * because propagation is ordinary function calls. */
-	pipFault(CSR_READ(mcause), context->mepc);
+	/* Reached only when the chain above ran out of partitions to ask. The
+	 * cause has already been printed, by reportPartitionFault() or by
+	 * whatever else propagated -- what is worth adding here is where the
+	 * partition was when it happened, which is the only location the
+	 * refused-access path prints at all.
+	 *
+	 * Not pipFault(): that one means "Pip trapped in M-mode", and this is
+	 * the opposite -- a partition's fault that no partition would take.
+	 * Reaching for it printed mcause, which on a refused in or out still
+	 * holds the ecall that entered the service and described the wrong
+	 * event entirely. */
+	printf("PIP: UNRECOVERABLE ERROR!\n");
+	printf("     no partition could take the fault; the last one was at"
+	       " mepc=0x%08lx\n", (unsigned long) context->mepc);
+
+	pipStop();
 }
 
 /*!
@@ -387,12 +414,20 @@ static void handleExternalInterrupt(stackedContext_t *context)
 		/* The root partition has no usable context for this IRQ.
 		 * Unlike a fault there is no parent to escalate to -- the root
 		 * partition is already the target. */
-		printf("PIP: the root partition cannot take IRQ %lu\n",
-		       (unsigned long) irq);
 		break;
 	}
 
-	pipFault(CSR_READ(mcause), context->mepc);
+	/* Reached only when the delivery failed: the branches above either
+	 * switch to the root partition and never come back, or fall through
+	 * to here. Not pipFault() either, for the same reason as in
+	 * propagateFault() -- mcause here says "machine external interrupt",
+	 * which is true and is not the problem. */
+	printf("PIP: UNRECOVERABLE ERROR!\n");
+	printf("     IRQ %lu could not be delivered to the root partition;"
+	       " it was interrupted at mepc=0x%08lx\n",
+	       (unsigned long) irq, (unsigned long) context->mepc);
+
+	pipStop();
 }
 
 void trapHandlerC(stackedContext_t *context)
@@ -491,7 +526,5 @@ void pipFault(uint32_t mcause, uint32_t mepc)
 	       (unsigned long) mcause, mcauseName(mcause),
 	       (unsigned long) mepc);
 
-	for (;;) {
-		// deliberately no return path
-	}
+	pipStop();
 }
