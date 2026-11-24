@@ -39,7 +39,7 @@
  *
  * The macro protocol is the ARM target's, unchanged. Each instance is a macro
  * taking a base address and two expanders, and lists its registers as
- * macro(ID, REG, accessor, base, offset) -- the first entry through
+ * macro(ID, REG, accessor, base, operand) -- the first entry through
  * macro_a, the rest through macro_b. The instance list is then expanded three
  * times: twice here, into the ID enum and into the per-instance index
  * aliases, and once in register.c into the accessor table. One list, three
@@ -53,6 +53,11 @@
  * macro in rp2350.h on both sides and diffs the values, so every address in
  * this whitelist is checked against the SDK. The nRF52832 offsets in the ARM
  * regid.h are hand-transcribed with nothing checking them.
+ *
+ * The Xh3irq entries at the end are the exception, because they have no
+ * address to check: they name CSRs, and their operand is an array selector
+ * and a window index. The same script covers the CSR numbers themselves,
+ * which live in csr.h.
  *
  * The whitelist is curated rather than exhaustive. The ARM one is close to
  * the whole chip, 33 instances including the radio; this one names what the
@@ -88,6 +93,27 @@
  *     UART0        Pip's own console. A partition writing it corrupts the
  *                  kernel's trace. (The ARM whitelist exposes the UART
  *                  its own stdio backend uses.)
+ *
+ *     meinext      Reading it *is* the acknowledge: the read clears the IRQ
+ *                  it names, whether or not meinext.update is written. A
+ *                  partition that read it would consume an interrupt out
+ *                  from under handleExternalInterrupt(), which reads it
+ *                  exactly once for that reason.
+ *
+ *     meicontext   The preemption priority stack. Pip writes it itself, in
+ *                  setIntState(), as the hardware half of a partition's own
+ *                  interrupt state. A write here would leave the state Pip
+ *                  records disagreeing with the state the core enforces.
+ *
+ *     meipra       The per-IRQ priorities, which look harmless and are not.
+ *                  setIntState() masks by raising meicontext.preempt to 2,
+ *                  and suppression is a strict comparison, so it masks an
+ *                  IRQ only while that IRQ's priority is below 2. Every IRQ
+ *                  is given priority 1 at boot for exactly that reason; see
+ *                  main.c. A partition that raised one to 2 or above would
+ *                  still be interrupted after asking not to be. Nothing in
+ *                  Pip's interrupt model reads a priority, so the entry
+ *                  would buy a knob with one correct setting.
  *
  * Word granularity is the rule that decides most of these: an entry is one
  * 32-bit register, so a register whose bits belong to more than one owner can
@@ -178,11 +204,79 @@
 	macro_b(RP2350_SIO, GPIO_OE_CLR, registerAccessWrite, base, SIO_GPIO_OE_CLR_OFFSET), \
 	macro_b(RP2350_SIO, GPIO_OE_XOR, registerAccessWrite, base, SIO_GPIO_OE_XOR_OFFSET)
 
-#define EXPAND_INSTANCE_LIST_AS(macro)                        \
-	macro( RP2350_SYSINFO_INSTANCE,    SYSINFO_BASE    ), \
-	macro( RP2350_IO_BANK0_INSTANCE,   IO_BANK0_BASE   ), \
-	macro( RP2350_PADS_BANK0_INSTANCE, PADS_BANK0_BASE ), \
-	macro( RP2350_SIO_INSTANCE,        SIO_BASE        )
+/* ========================================================================= */
+/* Xh3irq, Hazard3's interrupt controller.                                   */
+/* ========================================================================= */
+
+/*
+ * These four instances are the reason the table's first field is an opaque
+ * operand rather than an address. Xh3irq lives in CSRs, so no address names
+ * these registers and base + offset cannot be what the operand means. It is
+ * an array selector and a window index instead, and the accessor paired with
+ * the entry is the only thing that decodes it -- which is exactly what makes
+ * the accessor pointer the operand's discriminator.
+ *
+ * The CSR numbers themselves are deliberately not named here. csr.h is
+ * kernel-internal and this header is on the root partition's include path, so
+ * the selector below is an index into a switch in accessor.c and nothing a
+ * partition can use to reach a CSR by number.
+ */
+#define XH3IRQ_ARRAY_MEIEA  0u
+#define XH3IRQ_ARRAY_MEIPA  1u
+#define XH3IRQ_ARRAY_MEIFA  2u
+
+#define XH3IRQ_ARRAY_OPERAND(array)    ((array) << 8)
+#define XH3IRQ_OPERAND_ARRAY(operand)  ((operand) >> 8)
+#define XH3IRQ_OPERAND_WINDOW(operand) ((operand) & 0xffu)
+
+/*
+ * One entry per 16-bit window, four windows covering the 52 IRQs this core
+ * has. An entry is therefore sixteen IRQs rather than one, which the
+ * word-granularity rule would normally forbid -- and the thing that makes it
+ * allowed is that Pip owns no external interrupt at all: it leaves meiea
+ * empty at boot and takes none for itself, so every bit in every window
+ * belongs to the root partition. If Pip ever claims an IRQ of its own, the
+ * window holding it comes off this whitelist.
+ *
+ * Note for whoever writes to meiea: a window write replaces all sixteen bits,
+ * and IRQ 25 is already pending out of reset (KNOWLEDGE.md section 7.3), so
+ * enabling a whole window rather than the one bit wanted can take an
+ * interrupt immediately.
+ *
+ * meiea enables, meifa forces -- which is also the only way to raise an
+ * interrupt here without a peripheral out of reset. meipa is the pending
+ * state and read-only: the bits are set by the hardware and by meifa, and
+ * cleared by the meinext read in Pip's own handler.
+ */
+#define XH3IRQ_MEIEA_INSTANCE(base, macro_a, macro_b) \
+	macro_a(XH3IRQ_MEIEA, WINDOW0, registerAccessIrqArrayReadWrite, base, 0u), \
+	macro_b(XH3IRQ_MEIEA, WINDOW1, registerAccessIrqArrayReadWrite, base, 1u), \
+	macro_b(XH3IRQ_MEIEA, WINDOW2, registerAccessIrqArrayReadWrite, base, 2u), \
+	macro_b(XH3IRQ_MEIEA, WINDOW3, registerAccessIrqArrayReadWrite, base, 3u)
+
+#define XH3IRQ_MEIPA_INSTANCE(base, macro_a, macro_b) \
+	macro_a(XH3IRQ_MEIPA, WINDOW0, registerAccessIrqArrayRead, base, 0u), \
+	macro_b(XH3IRQ_MEIPA, WINDOW1, registerAccessIrqArrayRead, base, 1u), \
+	macro_b(XH3IRQ_MEIPA, WINDOW2, registerAccessIrqArrayRead, base, 2u), \
+	macro_b(XH3IRQ_MEIPA, WINDOW3, registerAccessIrqArrayRead, base, 3u)
+
+#define XH3IRQ_MEIFA_INSTANCE(base, macro_a, macro_b) \
+	macro_a(XH3IRQ_MEIFA, WINDOW0, registerAccessIrqArrayReadWrite, base, 0u), \
+	macro_b(XH3IRQ_MEIFA, WINDOW1, registerAccessIrqArrayReadWrite, base, 1u), \
+	macro_b(XH3IRQ_MEIFA, WINDOW2, registerAccessIrqArrayReadWrite, base, 2u), \
+	macro_b(XH3IRQ_MEIFA, WINDOW3, registerAccessIrqArrayReadWrite, base, 3u)
+
+#define EXPAND_INSTANCE_LIST_AS(macro)                                       \
+	macro( RP2350_SYSINFO_INSTANCE,    SYSINFO_BASE    ),                \
+	macro( RP2350_IO_BANK0_INSTANCE,   IO_BANK0_BASE   ),                \
+	macro( RP2350_PADS_BANK0_INSTANCE, PADS_BANK0_BASE ),                \
+	macro( RP2350_SIO_INSTANCE,        SIO_BASE        ),                \
+	macro( XH3IRQ_MEIEA_INSTANCE,                                        \
+	       XH3IRQ_ARRAY_OPERAND(XH3IRQ_ARRAY_MEIEA) ),                   \
+	macro( XH3IRQ_MEIPA_INSTANCE,                                        \
+	       XH3IRQ_ARRAY_OPERAND(XH3IRQ_ARRAY_MEIPA) ),                   \
+	macro( XH3IRQ_MEIFA_INSTANCE,                                        \
+	       XH3IRQ_ARRAY_OPERAND(XH3IRQ_ARRAY_MEIFA) )
 
 /*!
  * \brief The register IDs, and the per-instance index aliases.

@@ -107,6 +107,50 @@ int registerAccessReadWrite(
 	uint32_t *val
 );
 
+/*
+ * The Xh3irq accessors.
+ *
+ * These two take the same operand shape -- an array selector and a window
+ * index, as XH3IRQ_ARRAY_OPERAND() builds it in regid.h -- and are the only
+ * thing that decodes it. One 16-bit window of the array is the unit of
+ * access, because that is the unit the hardware offers: the CSR holds a
+ * window selector in the low bits of the write data and the window's sixteen
+ * bits in the top half.
+ */
+
+/*!
+ * \brief Read-only accessor for an Xh3irq array window: refuses out.
+ *
+ * \param type The direction the caller asked for.
+ * \param operand The array selector and window index.
+ * \param val Where to write the sixteen bits read.
+ * \return 1 on a read, 0 on a write.
+ */
+int registerAccessIrqArrayRead(
+	registerAccessType_t type,
+	uint32_t operand,
+	uint32_t *val
+);
+
+/*!
+ * \brief Read/write accessor for an Xh3irq array window.
+ *
+ * A write replaces the whole window, which is the only write the hardware
+ * offers: there is no way to set one bit of it without naming the other
+ * fifteen.
+ *
+ * \param type The direction the caller asked for.
+ * \param operand The array selector and window index.
+ * \param val Where to write the sixteen bits read, or where to read the
+ *        sixteen bits to write from.
+ * \return 1 always: both directions are permitted.
+ */
+int registerAccessIrqArrayReadWrite(
+	registerAccessType_t type,
+	uint32_t operand,
+	uint32_t *val
+);
+
 /*!
  * \brief The in service: reads the whitelisted register named by \p id.
  *

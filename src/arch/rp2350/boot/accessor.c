@@ -59,8 +59,10 @@
 
 #include <stdint.h>
 
+#include "ADT.h"
 #include "accessor.h"
 #include "context.h"
+#include "csr.h"
 #include "mal.h"
 #include "pip_interrupt_calls.h"
 #include "regid.h"
@@ -109,6 +111,82 @@ int registerAccessReadWrite(
 
 	case REGISTER_ACCESS_WRITE:
 		mmioWrite(operand, *val);
+		break;
+
+	default:
+		return 0;
+	}
+
+	return 1;
+}
+
+/*
+ * The four-window whitelist has to cover every IRQ the core has. Spelled as a
+ * negative array bound rather than _Static_assert, matching the layout check
+ * in context.h: the boot layer is built at -std=gnu99.
+ */
+typedef char xh3irqWindowCoverageCheck_t[
+	((RP2350_IRQ_NUMBER + 15) / 16 == 4) ? 1 : -1];
+
+/*!
+ * \fn uint32_t irqArrayCsr(uint32_t operand)
+ * \brief Maps an operand's array selector to the CSR number of that array.
+ *
+ * The selector exists so that regid.h, which the root partition includes,
+ * never carries a CSR number. This is where the two meet, and it is the only
+ * place that knows the mapping.
+ *
+ * \param operand The operand from the table entry.
+ * \return The array's CSR number.
+ */
+static uint32_t irqArrayCsr(uint32_t operand)
+{
+	switch (XH3IRQ_OPERAND_ARRAY(operand)) {
+	case XH3IRQ_ARRAY_MEIEA:
+		return RVCSR_MEIEA_OFFSET;
+
+	case XH3IRQ_ARRAY_MEIPA:
+		return RVCSR_MEIPA_OFFSET;
+
+	default:
+		return RVCSR_MEIFA_OFFSET;
+	}
+}
+
+int registerAccessIrqArrayRead(
+	registerAccessType_t type,
+	uint32_t operand,
+	uint32_t *val
+) {
+	if (type != REGISTER_ACCESS_READ) {
+		return 0;
+	}
+
+	*val = irqArrayRead(irqArrayCsr(operand),
+	                    XH3IRQ_OPERAND_WINDOW(operand));
+
+	return 1;
+}
+
+int registerAccessIrqArrayReadWrite(
+	registerAccessType_t type,
+	uint32_t operand,
+	uint32_t *val
+) {
+	switch (type) {
+	case REGISTER_ACCESS_READ:
+		*val = irqArrayRead(irqArrayCsr(operand),
+		                    XH3IRQ_OPERAND_WINDOW(operand));
+		break;
+
+	case REGISTER_ACCESS_WRITE:
+		/* Masked to sixteen bits because the write data carries the
+		 * window selector in its low bits: anything above bit 15 of
+		 * the value would be shifted out, but a partition passing a
+		 * wider word should not have to rely on that. */
+		irqArrayWrite(irqArrayCsr(operand),
+		              XH3IRQ_OPERAND_WINDOW(operand),
+		              *val & 0xffffu);
 		break;
 
 	default:
