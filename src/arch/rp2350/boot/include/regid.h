@@ -90,9 +90,11 @@
  *                  clk_peri. Pip takes a peripheral out of reset on the
  *                  whitelist's behalf instead; see initialize_hardware.c.
  *
- *     UART0        Pip's own console. A partition writing it corrupts the
- *                  kernel's trace. (The ARM whitelist exposes the UART
- *                  its own stdio backend uses.)
+ *     UART0's      Pip's console is shared with the partition, but only its
+ *     UARTCR,      data and flags registers; its configuration is not. A
+ *     UARTIBRD,    partition that could clear UARTEN or change the divisor
+ *     UARTFBRD,    would silence the kernel's own trace. See the UART
+ *     UARTLCR_H    instances below for what sharing the console does cost.
  *
  *     meinext      Reading it *is* the acknowledge: the read clears the IRQ
  *                  it names, whether or not meinext.update is written. A
@@ -204,6 +206,59 @@
 	macro_b(RP2350_SIO, GPIO_OE_CLR, registerAccessWrite, base, SIO_GPIO_OE_CLR_OFFSET), \
 	macro_b(RP2350_SIO, GPIO_OE_XOR, registerAccessWrite, base, SIO_GPIO_OE_XOR_OFFSET)
 
+/*
+ * The partition's console, on either UART. Two registers per instance, which
+ * is the whole of what a transmitter needs:
+ *
+ *     UARTDR  write-only. A read would be the receiver, a capability nothing
+ *             has asked for. in() on it is refused.
+ *     UARTFR  read-only. The flags register, polled for TXFF before each
+ *             write and BUSY to drain. Status, not control: there is nothing
+ *             in it to write.
+ *
+ * UARTCR, UARTIBRD, UARTFBRD and UARTLCR_H are absent from both, and for
+ * UART0 that is load-bearing rather than tidy: a partition that could clear
+ * UARTEN or change the divisor on UART0 would silence or corrupt the
+ * *kernel's* own console, including the fault reports that would say why.
+ * Pip sets them, in init_uart() and initPartitionUart(), and nothing a
+ * partition can reach changes them afterwards.
+ *
+ * UART0 is Pip's console and is shared deliberately, so that one serial
+ * adapter carries both traces. What that costs:
+ *
+ *   - The output interleaves. Writes are whole bytes on the bus, so a
+ *     character is never corrupted, but lines from the two sides can be cut
+ *     into each other.
+ *
+ *   - It is lossy under contention. The partition polls TXFF and then writes
+ *     DR as two separate accesses; if Pip fills the FIFO in between -- from
+ *     an interrupt or a fault taken in that window -- the partition's write
+ *     lands on a full FIFO and is lost. UART1 has no such window, nothing
+ *     else writing it, which is one reason to keep it.
+ *
+ *   - A "PIP:" line is no longer proof the kernel printed it. The rung
+ *     records in plan.md are UART transcripts used as evidence, and a
+ *     partition with UARTDR can forge one. Trusted partition code makes this
+ *     a footgun rather than a hole, but it is worth knowing before reading a
+ *     trace as proof of anything.
+ *
+ * None of that is an isolation concern. UARTDR's writable field is eight bits
+ * of character data and UARTFR is status; neither can be made to reach
+ * memory, which is what separates this from the DMA and XIP_CTRL exclusions
+ * above.
+ *
+ * UART1 is the partition's alone -- Pip never writes it after boot -- so the
+ * partition switches to it when the two traces need separating, at the cost
+ * of a second adapter on GP4.
+ */
+#define RP2350_UART0_INSTANCE(base, macro_a, macro_b) \
+	macro_a(RP2350_UART0, UARTDR, registerAccessWrite, base, UART_UARTDR_OFFSET), \
+	macro_b(RP2350_UART0, UARTFR, registerAccessRead, base, UART_UARTFR_OFFSET)
+
+#define RP2350_UART1_INSTANCE(base, macro_a, macro_b) \
+	macro_a(RP2350_UART1, UARTDR, registerAccessWrite, base, UART_UARTDR_OFFSET), \
+	macro_b(RP2350_UART1, UARTFR, registerAccessRead, base, UART_UARTFR_OFFSET)
+
 /* ========================================================================= */
 /* Xh3irq, Hazard3's interrupt controller.                                   */
 /* ========================================================================= */
@@ -271,6 +326,8 @@
 	macro( RP2350_IO_BANK0_INSTANCE,   IO_BANK0_BASE   ),                \
 	macro( RP2350_PADS_BANK0_INSTANCE, PADS_BANK0_BASE ),                \
 	macro( RP2350_SIO_INSTANCE,        SIO_BASE        ),                \
+	macro( RP2350_UART0_INSTANCE,      UART0_BASE      ),                \
+	macro( RP2350_UART1_INSTANCE,      UART1_BASE      ),                \
 	macro( XH3IRQ_MEIEA_INSTANCE,                                        \
 	       XH3IRQ_ARRAY_OPERAND(XH3IRQ_ARRAY_MEIEA) ),                   \
 	macro( XH3IRQ_MEIPA_INSTANCE,                                        \
