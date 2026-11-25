@@ -98,6 +98,7 @@ static inline void mmioWrite(uint32_t addr, uint32_t value)
 #define XOSC_BASE       UINT32_C(0x40048000)
 #define ACCESSCTRL_BASE UINT32_C(0x40060000)
 #define UART0_BASE      UINT32_C(0x40070000)
+#define UART1_BASE      UINT32_C(0x40078000)
 #define SIO_BASE        UINT32_C(0xd0000000)
 
 /* --- resets.h ---------------------------------------------------------- */
@@ -106,6 +107,7 @@ static inline void mmioWrite(uint32_t addr, uint32_t value)
 #define RESETS_RESET_DONE_OFFSET UINT32_C(0x00000008)
 
 #define RESETS_RESET_UART0_BITS      UINT32_C(0x04000000)
+#define RESETS_RESET_UART1_BITS      UINT32_C(0x08000000)
 #define RESETS_RESET_PADS_BANK0_BITS UINT32_C(0x00000200)
 #define RESETS_RESET_IO_BANK0_BITS   UINT32_C(0x00000040)
 
@@ -148,6 +150,10 @@ static inline void mmioWrite(uint32_t addr, uint32_t value)
 #define IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB            UINT32_C(0)
 #define IO_BANK0_GPIO0_CTRL_FUNCSEL_VALUE_UART0_TX UINT32_C(0x02)
 #define IO_BANK0_GPIO1_CTRL_FUNCSEL_VALUE_UART0_RX UINT32_C(0x02)
+
+/* GP4 is UART1_TX, the root partition's console. Transmit only, so GP5's
+ * UART1_RX function is deliberately not transcribed. */
+#define IO_BANK0_GPIO4_CTRL_FUNCSEL_VALUE_UART1_TX UINT32_C(0x02)
 
 /* --- pads_bank0.h ------------------------------------------------------ */
 

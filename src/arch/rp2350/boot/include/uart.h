@@ -57,6 +57,26 @@
 void init_uart(void);
 
 /*!
+ * \brief Brings up UART1 on GP4 at 115200 baud, 8N1, transmit only.
+ *
+ * A second console, available to the *root partition* through the UART1
+ * entries of regid.h's whitelist. The partition is granted UART0 as well, so
+ * it can print on the kernel's own console and be read on one serial adapter;
+ * this one is there for when the two traces need separating instead.
+ *
+ * Pip does the bring-up rather than the partition because taking a peripheral
+ * out of reset means writing RESETS_RESET, which is chip-wide: an access
+ * through out is word-granular, so there is no way to hand over the one bit
+ * for UART1 without handing over the bit that holds UART0 -- Pip's own
+ * console -- in reset as well.
+ *
+ * Nothing in Pip writes UART1, so the partition has it to itself.
+ *
+ * __initialize_hardware_early() must have run first, as for init_uart().
+ */
+void initPartitionUart(void);
+
+/*!
  * \brief Writes one character, blocking while the transmit FIFO is full.
  * \param character The character to write.
  */

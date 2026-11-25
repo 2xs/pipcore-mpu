@@ -178,6 +178,24 @@ void __attribute__((noreturn)) Boot_Handler(void)
 	accessctrlDump();
 
 	/*
+	 * Bring up the partition's second console, UART1 on GP4, before the
+	 * same entry and for the same reason: afterwards the partition is
+	 * running.
+	 *
+	 * This is Pip acting on the whitelist's behalf. The partition is
+	 * granted UART1's UARTDR and UARTFR, but releasing the instance from
+	 * reset is a write to RESETS_RESET, which is chip-wide and therefore
+	 * never whitelistable -- the one bit for UART1 cannot be handed over
+	 * without the bit holding UART0 in reset.
+	 *
+	 * The partition is granted UART0's data and flags registers too, so by
+	 * default it prints on the kernel's own console and both traces come
+	 * out of one serial adapter. UART1 is what it switches to when they
+	 * need separating.
+	 */
+	initPartitionUart();
+
+	/*
 	 * Give every external IRQ priority 1, which is the port of ARM's
 	 * NVIC_SetPriority loop. Level 0 is left meaning "masked", so that
 	 * setIntState has something to raise meicontext.preempt above.
