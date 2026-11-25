@@ -878,6 +878,84 @@ static int rungTwoC(void)
 }
 
 /*!
+ * \brief The A encoding for TOR, which pmp.h deliberately does not define.
+ *
+ * The kernel must never write this, so it has no business being in pmp.h. Rung
+ * 2h needs it to ask the hardware whether it would be accepted.
+ */
+#define PMPCFG_A_TOR (UINT32_C(1) << 3)
+
+/*!
+ * \brief Rung 2h: is TOR implemented -- can a region start where it likes?
+ *
+ * Everything about the way this port maps a block follows from the answer.
+ * With NAPOT only, a region is a naturally-aligned power of two, an arbitrary
+ * block is never mappable exactly, and that is why
+ * largest_covering_MPU_region() has a solver and why there is a refill handler
+ * for the parts one region cannot reach -- the same constraint PMSAv7 imposes.
+ * TOR would make a block one entry exactly, bounded by two addresses at the
+ * 32-byte granule with no alignment requirement at all, and most of that
+ * machinery would be unnecessary.
+ *
+ * The A field is WARL -- write any, read legal -- so an implementation that
+ * does not have a matching mode leaves a legal one behind instead, and the
+ * readback is the answer. Every writable entry is asked, because nothing
+ * guarantees they are identical.
+ *
+ * KNOWLEDGE.md section 7.1 has carried this as "TOR is not supported" on the
+ * strength of the pico-sdk's register header documenting OFF, NA4 and NAPOT
+ * and no TOR, and of the upstream Hazard3 manual having a build-time
+ * PMP_MATCH_TOR parameter. That was an inference from a missing #define. This
+ * is the measurement.
+ *
+ * \return The number of unexpected results.
+ */
+static int rungTwoH(void)
+{
+	uint32_t index;
+	uint32_t accepted = 0;
+
+	printf("rung 2h: whether TOR is implemented\n");
+
+	for (index = 0; index < PMP_WRITABLE_REGIONS_NB; index++) {
+		uint32_t saved = pmpReadConfig(index);
+		uint32_t readback;
+
+		pmpWriteConfig(index, PMPCFG_A_TOR | PMPCFG_R);
+		readback = pmpReadConfig(index);
+		pmpWriteConfig(index, saved);
+
+		if ((readback & PMPCFG_A_MASK) == PMPCFG_A_TOR) {
+			accepted++;
+		}
+
+		printf("  entry %lu: wrote A=1 (TOR), reads A=%lu %s\n",
+		       (unsigned long) index,
+		       (unsigned long) ((readback & PMPCFG_A_MASK) >> 3),
+		       (readback & PMPCFG_A_MASK) == PMPCFG_A_TOR
+		               ? "accepted" : "refused");
+	}
+
+	/* The loop wrote and restored entry 0's configuration, which governs
+	 * instruction fetch. */
+	fenceI();
+
+	if (accepted == 0) {
+		printf("    TOR is not implemented: a region is always a"
+		       " naturally-aligned power of two, exactly as on"
+		       " PMSAv7, and the start address cannot be shifted\n");
+	} else {
+		printf("    TOR IS implemented in %lu of %lu entries, so a"
+		       " block could be mapped exactly by one entry and this"
+		       " port's region strategy should be reconsidered\n",
+		       (unsigned long) accepted,
+		       (unsigned long) PMP_WRITABLE_REGIONS_NB);
+	}
+
+	return 0;
+}
+
+/*!
  * \brief Rung 2d: can a *data* access straddle a region boundary?
  *
  * The refill handler's data path uses one region and looks for no second
@@ -1191,6 +1269,7 @@ void Boot_Handler(void)
 	rungOne();
 	failures = rungTwo();
 	failures += rungTwoB();
+	failures += rungTwoH();
 	failures += rungTwoC();
 	failures += rungTwoD();
 	failures += rungTwoE();
