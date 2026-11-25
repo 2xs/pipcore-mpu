@@ -297,22 +297,60 @@ static bool refillForData(PDTable_t *pd, const stackedContext_t *context)
  *
  * mepc is the faulting address, so nothing has to be decoded to find it. The
  * complication is the other way round: with the C extension a 32-bit
- * instruction is only 2-byte aligned, so its two halfwords can fall either
- * side of a region boundary and one region cannot cover both. That is the
- * reason two slots are reserved rather than one, and it mirrors the ARM
- * target, where a 32-bit Thumb instruction could straddle in exactly the same
- * way.
+ * instruction is only 2-byte aligned, so it can cross the end of the region
+ * that covers its first halfword.
  *
- * As on ARM, the first halfword goes into the partition-visible slot and the
- * second into the reserved instruction slot. The second must not go into the
- * data slot: a data fault later in the same instruction would evict it, the
- * retried instruction would fault on its fetch again, and the two would
- * displace each other indefinitely.
+ * --- Why this does not follow the ARM target ---
  *
- * \warning Untested on silicon. The root partition executes only from
- *          region 1, an exact 64K NAPOT window that is always mapped whole,
- *          so no instruction fetch has ever faulted on this target. Reaching
- *          this code needs a partially-mapped *code* block.
+ * ARM reserves *two* slots and refills one per halfword: the first into the
+ * partition-visible slot, the second into the reserved instruction slot. That
+ * works on ARMv7-M because its MPU decomposes the fetch and checks each half
+ * against the region set on its own, so two regions covering one instruction
+ * between them are enough.
+ *
+ * PMP does not promise that, and this core does not do it. The privileged
+ * specification, section 2.7.1.3 "Priority and Matching Logic", says
+ *
+ *     The lowest-numbered PMP entry that matches any byte of an access
+ *     determines whether that access succeeds or fails.
+ *
+ *     The matching PMP entry must match all bytes of an access, or the
+ *     access fails, irrespective of the L, R, W, and X bits.
+ *
+ * so a fetch spanning two entries fails however both are granted. Measured at
+ * rung 2f: both halves granted, both executable, in two entries, and the fetch
+ * still faulted. Decomposing a misaligned access into separately checked parts
+ * is something an implementation "may" do, never must, and Hazard3 does not.
+ * Both behaviours conform to the specification; ARM's was never guaranteed to
+ * carry over.
+ *
+ * So one entry has to cover the whole instruction. Rung 2g measured that this
+ * works -- the same instruction, the same boundary, granted by one region
+ * instead of two, executes.
+ *
+ * That makes this function one refill with one extra question asked before it:
+ * does the region about to be mapped cover the whole instruction? If it does,
+ * the fetch succeeds on the retry. If it does not, no region can, and the
+ * instruction cannot be fetched on this core at all.
+ *
+ * "No region can" is a stronger claim than it looks, and it is why there is no
+ * second attempt with a wider region. refillRegion() maps the largest NAPOT
+ * region containing the faulting address that fits inside the block. Two NAPOT
+ * regions containing a common address are nested, so if some entry already
+ * covers the first halfword, that entry's region was produced by the same
+ * computation from some address inside it, and nothing larger fits the block
+ * -- otherwise that computation would have returned the larger one. The
+ * straddle is therefore always at the top of a region that is already as large
+ * as the block allows, and the only thing that could cover both halves is a
+ * region reaching outside the block, which would hand the partition memory it
+ * does not own.
+ *
+ * Hence the diagnostic rather than a retry. A partition in this position has to
+ * lay its code out differently -- the fix is a code block whose covering region
+ * is an exact NAPOT window, which is what the root partition has -- and nothing
+ * else in the trace would ever suggest that. The same check also catches an
+ * instruction spanning two *blocks*, which no single region can reach, since a
+ * region never leaves its block.
  *
  * \param pd The current partition descriptor.
  * \param context The faulting partition's context.
@@ -322,55 +360,61 @@ static bool refillForInstruction(PDTable_t *pd,
                                  const stackedContext_t *context)
 {
 	uint32_t address = context->mepc;
-	uint32_t second;
+	uint32_t last;
 	uint32_t vidx;
-	bool mappedFirst;
-	bool mappedSecond;
+	block_t region;
 
 	if (!findVirtualSlot(pd, address, &vidx)) {
+		/* In no block the partition has mapped: a real isolation
+		 * violation, not a partial mapping. */
 		return false;
 	}
 
 	/* Reading the instruction to learn its length is safe in M-mode, which
 	 * no PMP entry constrains while L is clear, and the address is one the
 	 * partition has mapped so it is real memory. */
-	if (!rv_insn_is_32bit(*(const uint16_t *) (uintptr_t) address)) {
-		if (isMappedInPhysicalPmp(pd, address, vidx)
-		    || isMappedInPhysicalPmp(pd, address,
-		                             PMP_IDX_REFILL_INSTR)) {
-			return false;
-		}
+	last = address
+	       + (rv_insn_is_32bit(*(const uint16_t *) (uintptr_t) address)
+	          ? 3u : 1u);
 
-		refillRegion(pd, address, vidx, PMP_IDX_REFILL_INSTR);
+	/* The region a refill from this block would produce. Its top is
+	 * exclusive, so the whole instruction is inside it exactly when its
+	 * last byte is below the top. */
+	region = largest_covering_MPU_region(pd->mpu[vidx],
+	                                     (paddr) (uintptr_t) address);
 
-		return true;
-	}
+	if (last >= (uint32_t) (uintptr_t) region.endAddr) {
+		printf("PIP: the instruction at 0x%08lx crosses the end of the"
+		       " largest region its block can hold"
+		       " (0x%08lx..0x%08lx), so no single PMP entry can cover"
+		       " it and it cannot be fetched\n",
+		       (unsigned long) address,
+		       (unsigned long) (uintptr_t) region.startAddr,
+		       (unsigned long) (uintptr_t) region.endAddr);
 
-	second = address + 2;
-
-	/* A 32-bit instruction spanning two different blocks is not something
-	 * a refill can fix: the two halves would need two covering regions
-	 * computed from two different blocks, and the partition has arranged
-	 * for its code to straddle a boundary between them. */
-	if (!isMappedInVirtualPmp(pd, second, vidx)) {
 		return false;
 	}
 
-	mappedFirst = isMappedInPhysicalPmp(pd, address, vidx);
-	mappedSecond = isMappedInPhysicalPmp(pd, second,
-	                                     PMP_IDX_REFILL_INSTR);
-
-	if (mappedFirst && mappedSecond) {
+	/* Already covered, and the region covers the whole instruction, so the
+	 * fetch did not fault for want of a region: it was refused on
+	 * permissions, X most likely. Refilling the same region again would
+	 * fault forever.
+	 *
+	 * This is checked *after* the question above, because in the straddling
+	 * case the first halfword is mapped and this test would otherwise
+	 * return first and say nothing about why. */
+	if (isMappedInPhysicalPmp(pd, address, vidx)
+	    || isMappedInPhysicalPmp(pd, address, PMP_IDX_REFILL_INSTR)) {
 		return false;
 	}
 
-	if (!mappedFirst) {
-		refillRegion(pd, address, vidx, vidx);
-	}
-
-	if (!mappedSecond) {
-		refillRegion(pd, second, vidx, PMP_IDX_REFILL_INSTR);
-	}
+	/* Into the reserved instruction slot, never the partition-visible one.
+	 * ARM alternates between the two; here there is one region to place and
+	 * no reason to disturb what the partition asked for. The slot still
+	 * must not be the data slot: a data fault later in the same instruction
+	 * would evict it, the retried instruction would fault on its fetch
+	 * again, and the two would displace each other indefinitely. */
+	refillRegion(pd, address, vidx, PMP_IDX_REFILL_INSTR);
 
 	return true;
 }
