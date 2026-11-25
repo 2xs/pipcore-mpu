@@ -69,6 +69,14 @@
 /*! \brief A region used only to interrogate the silicon, never to grant. */
 #define PMP_IDX_PROBE_SCRATCH 4
 
+/*!
+ * \brief A second code grant, for the halfword rung 2c leaves ungranted.
+ *
+ * Only rung 2f uses it, and it is left off at every other moment, so nothing
+ * else sees a second executable window.
+ */
+#define PMP_IDX_PROBE_CODE_2 2
+
 /*! \brief log2 of the XIP flash window, which holds the probes. */
 #define FLASH_LOG2_SIZE 22
 
@@ -956,6 +964,170 @@ static int rungTwoH(void)
 }
 
 /*!
+ * \brief Rung 2f: a straddling fetch with *both* halves granted.
+ *
+ * Rung 2c measured what a straddling fetch reports when its second halfword
+ * is ungranted. This asks the question that follows, and that
+ * fault_handler.c's straddle path depends on entirely: when the two halves
+ * are granted by two *different* PMP entries, both carrying X, does the
+ * fetch succeed?
+ *
+ * The specification leaves it open -- an access that spans region boundaries
+ * may be split into parts that are each checked, or refused outright -- and
+ * the answer decides whether that path can work at all on this core. It
+ * refills one region around the instruction and a second around mepc + 2,
+ * which is precisely the arrangement below.
+ *
+ * The same probe as rung 2c, so the instruction placement is identical and
+ * the only difference is the second grant. Reaching the probe's ecall means
+ * the fetch was split and allowed. Another instruction access fault means PMP
+ * refuses a fetch that spans two entries however they are granted, and no
+ * amount of refilling can make a straddling instruction execute.
+ *
+ * \return The number of unexpected results.
+ */
+static int rungTwoF(void)
+{
+	uint32_t base = (uint32_t) (uintptr_t) bringupProbeStraddle;
+	uint32_t straddle = base + 30;
+	uint32_t mcause;
+	int failures = 0;
+
+	printf("rung 2f: a straddling fetch with both halves granted\n");
+
+	if ((base & 31u) != 0u) {
+		printf("  probe base 0x%08lx is not 32-byte aligned  "
+		       "UNEXPECTED\n", (unsigned long) base);
+		return 1;
+	}
+
+	printf("  32-bit instruction at 0x%08lx, boundary at 0x%08lx,"
+	       " granted 0x%08lx..0x%08lx in two entries\n",
+	       (unsigned long) straddle, (unsigned long) (base + 32u),
+	       (unsigned long) base, (unsigned long) (base + 64u));
+
+	pmpWriteRegion(PMP_IDX_PROBE_CODE,
+	               pmp_napot(base, PROBE_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	pmpWriteRegion(PMP_IDX_PROBE_CODE_2,
+	               pmp_napot(base + 32u, PROBE_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	fenceI();
+
+	mcause = bringupRunInUser(base, (uint32_t) (uintptr_t) &__rootStackTop,
+	                          0);
+
+	/* Restore the full flash grant, and take the second window away
+	 * again, before anything else runs in U-mode. */
+	pmpWriteRegion(PMP_IDX_PROBE_CODE,
+	               pmp_napot((uint32_t) (uintptr_t) &__romStart,
+	                         FLASH_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	pmpWriteRegion(PMP_IDX_PROBE_CODE_2, 0, 0);
+	fenceI();
+
+	printf("  mcause=%lu %-26s mepc=0x%08lx\n", (unsigned long) mcause,
+	       mcauseName(mcause), (unsigned long) bringupTrapMepc);
+
+	if (mcause == RVCSR_MCAUSE_CODE_VALUE_U_ECALL) {
+		printf("    the probe ran past the straddling instruction, so"
+		       " the fetch is split and checked per part:"
+		       " fault_handler.c's straddle path can work\n");
+	} else if (mcause == RVCSR_MCAUSE_CODE_VALUE_INSTR_FAULT
+	           && bringupTrapMepc == straddle) {
+		printf("    PMP refuses a fetch spanning two entries even with"
+		       " both halves granted and executable: the straddle path"
+		       " cannot work  NEEDS FIXING\n");
+		failures++;
+	} else {
+		printf("    neither the probe's ecall nor a fault at the"
+		       " straddling instruction  UNEXPECTED\n");
+		failures++;
+	}
+
+	return failures;
+}
+
+/*!
+ * \brief Rung 2g: a straddling fetch granted by *one* entry.
+ *
+ * The positive control for rung 2f, and the premise of the only fix the
+ * specification leaves room for. Priv spec 2.7.1.3 says the lowest-numbered
+ * entry matching any byte of an access decides it, and that this entry "must
+ * match all bytes of an access, or the access fails, irrespective of the L, R,
+ * W, and X bits" -- so no arrangement of *two* entries can work, whichever
+ * numbers they are given. One entry covering the whole instruction has no such
+ * problem, and that is what this measures.
+ *
+ * The boundary the probe's instruction crosses is 64-byte aligned, so the
+ * smallest region that can hold both halves is the 128-byte window containing
+ * it, hence log2 size 7 rather than 5. In general the region has to be twice
+ * the alignment of the boundary being crossed, which is the constraint the
+ * refill handler has to work within.
+ *
+ * \return The number of unexpected results.
+ */
+static int rungTwoG(void)
+{
+	uint32_t base = (uint32_t) (uintptr_t) bringupProbeStraddle;
+	uint32_t straddle = base + 30;
+	uint32_t window = base & ~UINT32_C(127);
+	uint32_t mcause;
+	int failures = 0;
+
+	printf("rung 2g: a straddling fetch granted by one entry\n");
+
+	if ((base & 31u) != 0u) {
+		printf("  probe base 0x%08lx is not 32-byte aligned  "
+		       "UNEXPECTED\n", (unsigned long) base);
+		return 1;
+	}
+
+	/* The whole instruction has to be inside the single window, or this
+	 * measures nothing. */
+	if (straddle < window || straddle + 4u > window + 128u) {
+		printf("  the instruction at 0x%08lx is not inside"
+		       " 0x%08lx..0x%08lx  UNEXPECTED\n",
+		       (unsigned long) straddle, (unsigned long) window,
+		       (unsigned long) (window + 128u));
+		return 1;
+	}
+
+	printf("  32-bit instruction at 0x%08lx, boundary at 0x%08lx,"
+	       " granted 0x%08lx..0x%08lx in one entry\n",
+	       (unsigned long) straddle, (unsigned long) (base + 32u),
+	       (unsigned long) window, (unsigned long) (window + 128u));
+
+	pmpWriteRegion(PMP_IDX_PROBE_CODE, pmp_napot(window, 7),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	fenceI();
+
+	mcause = bringupRunInUser(base, (uint32_t) (uintptr_t) &__rootStackTop,
+	                          0);
+
+	pmpWriteRegion(PMP_IDX_PROBE_CODE,
+	               pmp_napot((uint32_t) (uintptr_t) &__romStart,
+	                         FLASH_LOG2_SIZE),
+	               PMPCFG_A_NAPOT | PMPCFG_R | PMPCFG_X);
+	fenceI();
+
+	printf("  mcause=%lu %-26s mepc=0x%08lx\n", (unsigned long) mcause,
+	       mcauseName(mcause), (unsigned long) bringupTrapMepc);
+
+	if (mcause == RVCSR_MCAUSE_CODE_VALUE_U_ECALL) {
+		printf("    the probe ran past the straddling instruction, so"
+		       " one entry covering the whole instruction is the fix:"
+		       " the refill handler should widen, not split\n");
+	} else {
+		printf("    a straddling instruction cannot be executed even"
+		       " from a single granted region  UNEXPECTED\n");
+		failures++;
+	}
+
+	return failures;
+}
+
+/*!
  * \brief Rung 2d: can a *data* access straddle a region boundary?
  *
  * The refill handler's data path uses one region and looks for no second
@@ -1271,6 +1443,8 @@ void Boot_Handler(void)
 	failures += rungTwoB();
 	failures += rungTwoH();
 	failures += rungTwoC();
+	failures += rungTwoF();
+	failures += rungTwoG();
 	failures += rungTwoD();
 	failures += rungTwoE();
 	failures += rungThree();
