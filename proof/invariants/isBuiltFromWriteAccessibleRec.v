@@ -208,6 +208,46 @@ revert parentsList. revert initState. revert partition. induction cutStatesList.
   assumption.
 Qed.
 
+Lemma lookupSHEEqWriteAccessRev cutStatesList initState parentsList shentry startaddr endaddr flag s partition:
+isSHE shentry s
+-> isPDT partition initState
+-> isBuiltFromWriteAccessibleRec initState s cutStatesList parentsList partition startaddr endaddr flag
+-> lookup shentry (memory s) beqAddr = lookup shentry (memory initState) beqAddr.
+Proof.
+intro Hshe. revert parentsList. revert initState. revert partition. induction cutStatesList.
+- (* cutStatesList = [] *)
+  simpl.
+  intros partition initState parentsList HlookupPartsInit Hprops.
+  destruct Hprops as [HparentsList HssInitEq]. subst s. reflexivity.
+- (* cutStatesList = a::l *)
+  simpl.
+  intros partition initState parentsList HlookupPartsInit Hprops.
+  destruct Hprops as [pdAddr (newPdEntriesList & (HparentsList & (realMPU & (pdentryBase & (pdentryPdAddr &
+                        (blockInParentPartitionAddr & (bentry & (newBentry & (s1 & (Hs1 & HpropsOr &
+                        HnewB & HlookupBlocks0 & HlookupBlocks1 & HPFlagBlock & HstartBlock & HendBlock &
+                        HpdIsPart & HblockMappedPdAddr & HlookupBases0 & HlookupBases1 & HlookupPdAddrs0 &
+                        HlookupPdAddrs1 & HpdAddr & HbaseNotRoot & HisBuilt))))))))))].
+  assert(HpdAddrIsPDTA: isPDT pdAddr a).
+  {
+    unfold isPDT. destruct HpropsOr as [Has1Eq | Ha].
+    - subst a. rewrite HlookupPdAddrs1. trivial.
+    - destruct Ha as [Ha HMPU]. rewrite Ha. simpl. rewrite beqAddrTrue. trivial.
+  }
+  specialize(IHcutStatesList pdAddr a newPdEntriesList HpdAddrIsPDTA HisBuilt). unfold isSHE in *.
+  rewrite IHcutStatesList in *.
+  assert(HlookupEqA: lookup shentry (memory a) beqAddr = lookup shentry (memory s1) beqAddr).
+  {
+    destruct HpropsOr as [Has1Eq | Ha].
+    + subst a. reflexivity.
+    + destruct Ha as [Ha _]. rewrite Ha. rewrite Ha in Hshe. simpl in *.
+      destruct (beqAddr pdAddr shentry) eqn:HbeqPdShe; try(exfalso; congruence).
+      rewrite <-beqAddrFalse in HbeqPdShe. rewrite removeDupIdentity; auto.
+  }
+  rewrite HlookupEqA in *. rewrite Hs1. rewrite Hs1 in Hshe. simpl in *.
+  destruct (beqAddr blockInParentPartitionAddr shentry) eqn:HbeqBlockShe; try(exfalso; congruence).
+  rewrite <-beqAddrFalse in HbeqBlockShe. rewrite removeDupIdentity; auto.
+Qed.
+
 Lemma lookupNoneEqWriteAccess cutStatesList initState parentsList addr startaddr endaddr flag s partition:
 isPDT partition initState
 -> lookup addr (memory initState) beqAddr = None
@@ -8962,6 +9002,25 @@ revert buildPart parentsList s0. induction statesList; simpl; intros buildPart p
   unfold isPDT in *. rewrite Hs1 in HstartNotPDTs1. simpl in *.
   destruct (beqAddr blockInParentPartitionAddr startaddr) eqn:HbeqBlockStart; try(exfalso; congruence).
   rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+Qed.
+
+Lemma isListOfKernelsImplIsBuiltRec s0 s kernList part statesList parentsList buildPart startaddr endaddr flag:
+isListOfKernels kernList part s0
+-> isBuiltFromWriteAccessibleRec s0 s statesList parentsList buildPart startaddr endaddr flag
+-> isListOfKernels kernList part s.
+Proof.
+revert s0 parentsList buildPart. induction statesList; simpl; intros s0 parentsList buildPart HkernLists0 HisBuilt;
+  try(destruct HisBuilt; subst s; assumption).
+destruct HisBuilt as [pdAddr (newPdEntriesList & (HparentsList & (realMPU & (pdentry0 & pdentry1 &
+                      (blockInParentPartitionAddr & (bentry & (newBentry & (s1 & (Hs1 & (HpropsOr
+                       & (HnewB & (HlookupBlocks0 & HlookupBlocks1 & HPFlag & HblockStart & HblockEnd &
+                       HpdIsPart & HblockIsMapped & HlookupParentsInit & HlookupParents1 & HlookupAncestorsInit &
+                       HlookupAncestors1 & Hancestor & HbaseNotRoot & HisBuilt))))))))))))].
+revert HisBuilt. apply IHstatesList. assert(HkernLists1: isListOfKernels kernList part s1).
+{
+  rewrite Hs1. apply isListOfKernelsEqBERev; trivial. unfold isBE. rewrite HlookupBlocks0. trivial.
+}
+destruct HpropsOr as [Heq | (Ha & _)]; subst a; trivial. apply isListOfKernelsEqPDTRev with pdentry1; trivial.
 Qed.
 
 (** General properties on important tools **)

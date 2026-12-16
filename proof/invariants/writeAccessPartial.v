@@ -177,20 +177,20 @@ Definition deletePropsTmp s0 s currentPart blockToDelete blockStartAddr:=
               /\ In blockChild (getMappedBlocks idchild s))
   /\ partitionsIsolation s /\ kernelDataIsolation s /\ verticalSharing s.
 
-Lemma writeAccessibleRecAuxPartial (timeout : nat) (pdbasepartition partition blockToDelete startaddr endaddr: paddr)
-  (P : state -> state -> Prop):
+Lemma writeAccessibleRecAuxPartial (timeout : nat) (pdbasepartition partition blockToDelete startBTD startaddr
+  endaddr: paddr) (P : state -> state -> Prop):
 {{fun s => exists sInit,
-            deletePropsTmp sInit s pdbasepartition blockToDelete startaddr
+            deletePropsTmp sInit s pdbasepartition blockToDelete startBTD
              /\ (forall parentsList, isParentsList s parentsList partition
                                       -> length parentsList < timeout)
              /\ In startaddr (getMappedPaddr partition s)
-             /\ bentryStartAddr blockToDelete startaddr s
-             /\ lookup startaddr (memory s) beqAddr = None
+             /\ bentryStartAddr blockToDelete startBTD s
+             /\ lookup startBTD (memory s) beqAddr = None
              /\ (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-                  -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit
+                  -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit
                   -> bentryPFlag block true s)
              /\ (exists s0 statesList parentsList,
-                    deletePropsTmp sInit s0 pdbasepartition blockToDelete startaddr /\ P sInit s0
+                    deletePropsTmp sInit s0 pdbasepartition blockToDelete startBTD /\ P sInit s0
                     /\ isParentsList s0 parentsList pdbasepartition
                     /\ s = last statesList s0
                     /\ partition = last parentsList pdbasepartition
@@ -240,15 +240,15 @@ Lemma writeAccessibleRecAuxPartial (timeout : nat) (pdbasepartition partition bl
                     /\ isBuiltFromWriteAccessibleRec s0 s statesList parentsList pdbasepartition startaddr endaddr
                             true
                     /\ accessibleParentPaddrIsAccessibleIntoChild s0
-                    /\ lookup startaddr (memory s0) beqAddr = None
+                    /\ lookup startBTD (memory s0) beqAddr = None
                     /\ (forall kernel, completeListOfKernels kernel s = completeListOfKernels kernel s0))
 }}
 writeAccessibleRecAux timeout partition startaddr endaddr true
 {{fun writeSucceded s => exists sInit,
-      deletePropsTmp sInit s pdbasepartition blockToDelete startaddr /\
+      deletePropsTmp sInit s pdbasepartition blockToDelete startBTD /\
       exists s0 pdentryBase statesList parentsList,
         (* Common properties *)
-        deletePropsTmp sInit s0 pdbasepartition blockToDelete startaddr /\ P sInit s0
+        deletePropsTmp sInit s0 pdbasepartition blockToDelete startBTD /\ P sInit s0
         /\ isParentsList s0 parentsList pdbasepartition
         /\ s = last statesList s0
         /\ lookup pdbasepartition (memory s0) beqAddr = Some (PDT pdentryBase)
@@ -298,11 +298,11 @@ revert partition. revert P. induction timeout.
     assert(Hexcept: child <> partition \/ ~In addr (getAllPaddrAux [blockPBis] s)).
     {
       left. intro. subst child.
-      assert(HisParent: forall partition pdparent, partition <> startaddr
+      assert(HisParent: forall partition pdparent, partition <> startBTD
         -> In pdparent (getPartitions multiplexer s)
         -> In partition (getChildren pdparent s) -> pdentryParent partition pdparent s)
-        by (unfold deletePropsTmp in *; intuition). assert(HbeqPartStart: partition <> startaddr).
-      { intro. subst startaddr. destruct Hpart as [pdentry HlookupPart]. congruence. }
+        by (unfold deletePropsTmp in *; intuition). assert(HbeqPartStart: partition <> startBTD).
+      { intro. subst startBTD. destruct Hpart as [pdentry HlookupPart]. congruence. }
       specialize(HisParent partition parentP HbeqPartStart HparentIsPart HchildIsChild).
       assert(HparentOfPart: exists wrongParts,
         (forall partition entry,
@@ -314,13 +314,13 @@ revert partition. revert P. induction timeout.
             /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
         /\ (forall oldPart, In oldPart wrongParts
             -> (forall desc, In desc (getPartitions oldPart s)
-                  -> desc <> startaddr
+                  -> desc <> startBTD
                   -> ~In desc (getPartitions multiplexer s))
               /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                 -> desc <> startaddr
+                 -> desc <> startBTD
                  -> exists block, In desc (getAllPaddrAux [block] s)
                     /\ In block (getMappedBlocks pdbasepartition s)
-                    /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                    /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
         /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
         by (unfold deletePropsTmp in *; intuition).
       destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -343,7 +343,7 @@ revert partition. revert P. induction timeout.
               /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
           /\ (forall oldPart, In oldPart wrongParts
               -> (forall desc, In desc (getPartitions oldPart s0)
-                    -> desc <> startaddr
+                    -> desc <> startBTD
                     -> ~In desc (getPartitions multiplexer s0)))).
         {
           assert(HparentOfParts0: exists wrongParts,
@@ -356,13 +356,13 @@ revert partition. revert P. induction timeout.
                 /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
             /\ (forall oldPart, In oldPart wrongParts
                 -> (forall desc, In desc (getPartitions oldPart s0)
-                      -> desc <> startaddr
+                      -> desc <> startBTD
                       -> ~In desc (getPartitions multiplexer s0))
                   /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s0))
-                     -> desc <> startaddr
+                     -> desc <> startBTD
                      -> exists block, In desc (getAllPaddrAux [block] s0)
                         /\ In block (getMappedBlocks pdbasepartition s0)
-                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
             /\ (forall part, ~In part wrongParts -> isPDT part s0 -> In part (getPartitions multiplexer s0)))
             by (unfold deletePropsTmp in *; intuition).
           destruct HparentOfParts0 as [wrongPartss0 (HparentOfParts0 & Hwrongs0 & _)].
@@ -379,7 +379,7 @@ revert partition. revert P. induction timeout.
               /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
           /\ (forall oldPart, In oldPart wrongParts
               -> (forall desc, In desc (getPartitions oldPart s)
-                    -> desc <> startaddr
+                    -> desc <> startBTD
                     -> ~In desc (getPartitions multiplexer s)))).
         {
           exists wrongParts. split; trivial. intros oldPart HoldIsWrong. specialize(Hwrong oldPart HoldIsWrong).
@@ -408,13 +408,13 @@ revert partition. revert P. induction timeout.
           /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
       /\ (forall oldPart, In oldPart wrongParts
           -> (forall desc, In desc (getPartitions oldPart s)
-                -> desc <> startaddr
+                -> desc <> startBTD
                 -> ~In desc (getPartitions multiplexer s))
             /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-               -> desc <> startaddr
+               -> desc <> startBTD
                -> exists block, In desc (getAllPaddrAux [block] s)
                   /\ In block (getMappedBlocks pdbasepartition s)
-                  /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                  /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
       /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
       by (unfold deletePropsTmp in *; intuition).
     destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -428,7 +428,7 @@ revert partition. revert P. induction timeout.
       {
         destruct Hbase as [blockBase [bentryBase [bentryBases0 (HlookupBlockBs0 & HPflagBs0 & HAflagBs0 &
           HblockBMappeds0 & _ & HstartBs0 & HendBs0 & HcheckChilds0 & _)]]].
-        revert HisBuilt. apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startaddr sInit blockBase
+        revert HisBuilt. apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startBTD sInit blockBase
           bentryBases0; trivial; unfold deletePropsTmp in *; intuition.
       }
       assert(HparentNotWrong: ~In (parent pdentry) wrongParts).
@@ -445,7 +445,7 @@ revert partition. revert P. induction timeout.
           destruct HisChild as [Heq | HisChild]; auto. left. subst a. replace (maxAddr+1) with (S maxAddr); try(lia).
           simpl. auto.
         }
-        assert(HbeqPartStart: partition <> startaddr).
+        assert(HbeqPartStart: partition <> startBTD).
         { intro. subst partition. congruence. }
         specialize(Hwrong partition HpartIsSubParent HbeqPartStart). congruence.
       }
@@ -471,11 +471,11 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
     assert(Hexcept: child <> partition \/ ~In addr (getAllPaddrAux [blockPBis] s)).
     {
       left. intro. subst child.
-      assert(HisParent: forall partition pdparent, partition <> startaddr
+      assert(HisParent: forall partition pdparent, partition <> startBTD
         -> In pdparent (getPartitions multiplexer s)
         -> In partition (getChildren pdparent s) -> pdentryParent partition pdparent s)
-        by (unfold deletePropsTmp in *; intuition). assert(HbeqPartStart: partition <> startaddr).
-      { intro. subst startaddr. destruct Hpart as [pdentry HlookupPart]. congruence. }
+        by (unfold deletePropsTmp in *; intuition). assert(HbeqPartStart: partition <> startBTD).
+      { intro. subst startBTD. destruct Hpart as [pdentry HlookupPart]. congruence. }
       specialize(HisParent partition parentP HbeqPartStart HparentIsPart HchildIsChild).
       assert(HparentOfPart: exists wrongParts,
         (forall partition entry,
@@ -487,13 +487,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
         /\ (forall oldPart, In oldPart wrongParts
             -> (forall desc, In desc (getPartitions oldPart s)
-                  -> desc <> startaddr
+                  -> desc <> startBTD
                   -> ~In desc (getPartitions multiplexer s))
               /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                 -> desc <> startaddr
+                 -> desc <> startBTD
                  -> exists block, In desc (getAllPaddrAux [block] s)
                     /\ In block (getMappedBlocks pdbasepartition s)
-                    /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                    /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
         /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
         by (unfold deletePropsTmp in *; intuition).
       destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -517,13 +517,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
       /\ (forall oldPart, In oldPart wrongParts
           -> (forall desc, In desc (getPartitions oldPart s)
-                -> desc <> startaddr
+                -> desc <> startBTD
                 -> ~In desc (getPartitions multiplexer s))
             /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-               -> desc <> startaddr
+               -> desc <> startBTD
                -> exists block, In desc (getAllPaddrAux [block] s)
                   /\ In block (getMappedBlocks pdbasepartition s)
-                  /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                  /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
       /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
       by (unfold deletePropsTmp in *; intuition).
     destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -540,15 +540,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
       HlookupStarts0 & HkernLEq)]]])]. destruct Hpart as [pdentry HlookupPart]. exists pdentry.
     split; trivial.
     instantiate(1:= fun (parentEntry: paddr) (s: state) => exists sInit,
-      deletePropsTmp sInit s pdbasepartition blockToDelete startaddr
+      deletePropsTmp sInit s pdbasepartition blockToDelete startBTD
       /\ (forall parentsList, isParentsList s parentsList partition -> length parentsList < S timeout)
       /\ In startaddr (getMappedPaddr parentEntry s)
-      /\ bentryStartAddr blockToDelete startaddr s
-      /\ lookup startaddr (memory s) beqAddr = None
+      /\ bentryStartAddr blockToDelete startBTD s
+      /\ lookup startBTD (memory s) beqAddr = None
       /\ (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-            -> sh1entryPDchild (CPaddr (block + sh1offset)) startaddr sInit -> bentryPFlag block true s)
+            -> sh1entryPDchild (CPaddr (block + sh1offset)) startBTD sInit -> bentryPFlag block true s)
       /\ exists s0 statesList parentsList pdentryBase pdentry,
-            deletePropsTmp sInit s0 pdbasepartition blockToDelete startaddr
+            deletePropsTmp sInit s0 pdbasepartition blockToDelete startBTD
             /\ P sInit s0
             /\ isParentsList s0 parentsList pdbasepartition
             /\ s = last statesList s0
@@ -560,7 +560,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             /\ lookup partition (memory s) beqAddr = Some (PDT pdentry)
             /\ In partition (getPartitions multiplexer s0)
             /\ partition <> constantRootPartM
-            /\ lookup startaddr (memory s0) beqAddr = None
+            /\ lookup startBTD (memory s0) beqAddr = None
             /\ (exists blockBase bentryBase bentryBases0,
                     lookup blockBase (memory s0) beqAddr = Some (BE bentryBases0)
                     /\ bentryPFlag blockBase true s0
@@ -607,7 +607,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
     assert(HgetPartsEq: getPartitions multiplexer s = getPartitions multiplexer s0).
     {
       destruct Hbase as [blockBase [bentryBase [bentryBases0 HblockBase]]]. unfold deletePropsTmp in *.
-      apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startaddr sInit statesList parentsList
+      apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startBTD sInit statesList parentsList
         startaddr endaddr pdbasepartition true blockBase bentryBases0; intuition.
     }
     assert(In startaddr (getMappedPaddr (parent pdentry) s)).
@@ -630,13 +630,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
               /\ (forall oldPart, In oldPart wrongParts
                   -> (forall desc, In desc (getPartitions oldPart s)
-                        -> desc <> startaddr
+                        -> desc <> startBTD
                         -> ~In desc (getPartitions multiplexer s))
                     /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                       -> desc <> startaddr
+                       -> desc <> startBTD
                        -> exists block, In desc (getAllPaddrAux [block] s)
                           /\ In block (getMappedBlocks pdbasepartition s)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
               /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
         by (unfold deletePropsTmp in *; intuition).
       destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -651,7 +651,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           induction (getChildren (parent pdentry) s); simpl in *; try(congruence). apply in_or_app.
           destruct HpartIsChild; auto. subst a. replace (maxAddr+1) with (S maxAddr); try(lia). simpl. auto.
         }
-        assert(HbeqPartStart: partition <> startaddr).
+        assert(HbeqPartStart: partition <> startBTD).
         { intro. subst partition. congruence. }
         specialize(Hwrong partition HpartIsSubParent HbeqPartStart). rewrite HgetPartsEq in *. congruence.
       }
@@ -676,7 +676,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
     assert(HgetPartsEq: getPartitions multiplexer s = getPartitions multiplexer s0).
     {
       destruct HblockBase as [blockBase [bentryBase [bentryBases0 HblockBase]]]. unfold deletePropsTmp in *.
-      apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startaddr sInit statesList parentsList
+      apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startBTD sInit statesList parentsList
         startaddr endaddr pdbasepartition true blockBase bentryBases0; intuition.
     }
     assert(HpartIsChild: In partition (getChildren (parent pdentry) s)).
@@ -697,13 +697,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
               /\ (forall oldPart, In oldPart wrongParts
                   -> (forall desc, In desc (getPartitions oldPart s)
-                        -> desc <> startaddr
+                        -> desc <> startBTD
                         -> ~In desc (getPartitions multiplexer s))
                     /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                       -> desc <> startaddr
+                       -> desc <> startBTD
                        -> exists block, In desc (getAllPaddrAux [block] s)
                           /\ In block (getMappedBlocks pdbasepartition s)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
               /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
         by (unfold deletePropsTmp in *; intuition).
       destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -718,7 +718,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           induction (getChildren (parent pdentry) s); simpl in *; try(congruence). apply in_or_app.
           destruct HpartIsChild; auto. subst a. replace (maxAddr+1) with (S maxAddr); try(lia). simpl. auto.
         }
-        assert(HbeqPartStart: partition <> startaddr).
+        assert(HbeqPartStart: partition <> startBTD).
         { intro. subst partition. congruence. }
         specialize(Hwrong partition HpartIsSubParent HbeqPartStart). rewrite HgetPartsEq in *. congruence.
       }
@@ -742,7 +742,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
       destruct HlookupParent as [parentEntry HlookupParent]. exists parentEntry. split; trivial.
       assert(Hres: forall addr nextKSaddr nextKS,
         (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-          -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit
+          -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit
           -> ~In nextKS (getAllPaddrAux [block] s))
         -> isKS addr s
         -> nextKSAddr addr nextKSaddr s
@@ -751,7 +751,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         -> isKS nextKS s) by (unfold deletePropsTmp in *; intuition).
       intros addr nextKSaddr nextKS HnextIsConfig HaddrIsKS HnextA Hnext HbeqNextNull.
       assert(Hexcept: forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-        -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit
+        -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit
         -> ~In nextKS (getAllPaddrAux [block] s)).
       {
         intros block HblockIsKSE HPDchild HnextInBlock.
@@ -785,7 +785,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 /\ parent entry <> partition0)
           /\ (forall oldPart, In oldPart wrongParts
                 -> forall desc, In desc (getPartitions oldPart s)
-                  -> desc <> startaddr -> ~In desc (getPartitions multiplexer s))).
+                  -> desc <> startBTD -> ~In desc (getPartitions multiplexer s))).
         {
           assert(HparentOfPart: exists wrongParts,
                 (forall partition entry,
@@ -797,13 +797,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                     /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
                 /\ (forall oldPart, In oldPart wrongParts
                     -> (forall desc, In desc (getPartitions oldPart s)
-                          -> desc <> startaddr
+                          -> desc <> startBTD
                           -> ~In desc (getPartitions multiplexer s))
                       /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                         -> desc <> startaddr
+                         -> desc <> startBTD
                          -> exists block, In desc (getAllPaddrAux [block] s)
                             /\ In block (getMappedBlocks pdbasepartition s)
-                            /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                            /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
                 /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
             by (unfold deletePropsTmp in *; intuition).
           destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)]. exists wrongParts. split; trivial.
@@ -816,11 +816,11 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             destruct parentsList; try(simpl in HpartIsLast; exfalso; congruence).
             apply lastOfNotEmptyIsIn with pdbasepartition; assumption.
           }
-          rewrite <-HgetPartsEq in *. apply parentsListIsInclInCompletePartial with startaddr parentsList; trivial;
+          rewrite <-HgetPartsEq in *. apply parentsListIsInclInCompletePartial with startBTD parentsList; trivial;
             unfold deletePropsTmp in *; intuition.
         }
         contradict HnextNotMappedPart. rewrite <-HgetPartsEq in *.
-        apply addrBelongToAncestorsPartial with pdbasepartition blockToDelete startaddr; trivial;
+        apply addrBelongToAncestorsPartial with pdbasepartition blockToDelete startBTD; trivial;
           try(apply blockInclImpliesAddrIncl); unfold deletePropsTmp in *; intuition.
       }
       apply Hres with addr nextKSaddr; assumption.
@@ -844,7 +844,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
     {
       destruct HblockBase as [blockBase [bentryBase [bentryBases0 HbaseBlock]]]. unfold deletePropsTmp in *.
       revert HisBuilt. apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition
-        startaddr sInit blockBase bentryBases0; intuition.
+        startBTD sInit blockBase bentryBases0; intuition.
     }
     assert(HisChild: isChild s) by (unfold deletePropsTmp in *; intuition).
     assert(HpartIsChild: In partition (getChildren (parent pdentry) s)).
@@ -862,13 +862,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
               /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
           /\ (forall oldPart, In oldPart wrongParts
               -> (forall desc, In desc (getPartitions oldPart s)
-                    -> desc <> startaddr
+                    -> desc <> startBTD
                     -> ~In desc (getPartitions multiplexer s))
                 /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                   -> desc <> startaddr
+                   -> desc <> startBTD
                    -> exists block, In desc (getAllPaddrAux [block] s)
                       /\ In block (getMappedBlocks pdbasepartition s)
-                      /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                      /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
           /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
       by (unfold deletePropsTmp in *; intuition).
     destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -882,7 +882,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         induction (getChildren (parent pdentry) s); simpl in *; try(congruence). apply in_or_app.
         destruct HpartIsChild; auto. subst a. left. replace (maxAddr+1) with (S maxAddr); try(lia). simpl. auto.
       }
-      assert(HbeqPartStart: partition <> startaddr).
+      assert(HbeqPartStart: partition <> startBTD).
       { intro. subst partition. congruence. }
       specialize(Hwrong partition HpartIsSubParent HbeqPartStart). congruence.
     }
@@ -978,10 +978,10 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
              destruct HpropsOrAddr as [HaddrInBlock | HaddrNotInBlock].
              ++ assert(HsameParent: pdParent = parentPart).
                 {
-                  assert(HisParent: forall partition pdparent, partition <> startaddr
+                  assert(HisParent: forall partition pdparent, partition <> startBTD
                     -> In pdparent (getPartitions multiplexer s) -> In partition (getChildren pdparent s)
                     -> pdentryParent partition pdparent s) by (unfold deletePropsTmp in *; intuition).
-                  assert(HbeqPartStart: partition <> startaddr).
+                  assert(HbeqPartStart: partition <> startBTD).
                   { intro. subst partition. congruence. }
                   pose proof (HisParent1 := HisParent partition pdParent HbeqPartStart HparentIsPart HpartIsChild).
                   pose proof (HisParent2 := HisParent partition parentPart HbeqPartStart HparentPartIsPart
@@ -1099,7 +1099,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                                 HendBases0 & HcheckBases0 & HlookupBlockBase & HPFlagBase & HAFlagBase &
                                 HblockBaseIsMapped & HstartBase & HendBase & HcheckBases)]]].
         unfold deletePropsTmp in Hconsists0. revert HisBuilt.
-        apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startaddr sInit blockBase bentryBases0;
+        apply getPartitionsEqBuiltWithWriteAccPartial with pdbasepartition startBTD sInit blockBase bentryBases0;
           trivial; intuition.
       }
       assert(HbaseIsParts: In pdbasepartition (getPartitions multiplexer s)).
@@ -1142,7 +1142,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 /\ In partition (getPartitions multiplexer s0)
                 /\ getPartitions multiplexer s = getPartitions multiplexer s0
                 /\ partition <> constantRootPartM
-                /\ deletePropsTmp sAnc s0 pdbasepartition blockToDelete startaddr
+                /\ deletePropsTmp sAnc s0 pdbasepartition blockToDelete startBTD
                 /\ isParentsList sInit parentsList pdbasepartition
                 /\ s0 = last statesList sInit
                 /\ partition = last parentsList pdbasepartition
@@ -1184,15 +1184,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                              -> In addr (getMappedPaddr child s)
                              -> In addr (getAccessibleMappedPaddr child s)))
                 /\ P sAnc sInit
-                /\ deletePropsTmp sAnc sInit pdbasepartition blockToDelete startaddr
+                /\ deletePropsTmp sAnc sInit pdbasepartition blockToDelete startBTD
                 /\ isBuiltFromWriteAccessibleRec sInit s0 statesList parentsList pdbasepartition startaddr endaddr
                       true
                 /\ accessibleParentPaddrIsAccessibleIntoChild sInit
-                /\ bentryStartAddr blockToDelete startaddr s0
-                /\ lookup startaddr (memory s0) beqAddr = None
-                /\ lookup startaddr (memory sInit) beqAddr = None
+                /\ bentryStartAddr blockToDelete startBTD s0
+                /\ lookup startBTD (memory s0) beqAddr = None
+                /\ lookup startBTD (memory sInit) beqAddr = None
                 /\ (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s0))
-                      -> sh1entryPDchild (CPaddr (block + sh1offset)) startaddr sAnc -> bentryPFlag block true s0)
+                      -> sh1entryPDchild (CPaddr (block + sh1offset)) startBTD sAnc -> bentryPFlag block true s0)
                 /\ (forall kernel, completeListOfKernels kernel s0 = completeListOfKernels kernel sInit)
       ).
       simpl. set (s' := {| currentPartition :=  _|}).
@@ -1267,13 +1267,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
             /\ (forall oldPart, In oldPart wrongParts
                 -> (forall desc, In desc (getPartitions oldPart s)
-                      -> desc <> startaddr
+                      -> desc <> startBTD
                       -> ~In desc (getPartitions multiplexer s))
                   /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                     -> desc <> startaddr
+                     -> desc <> startBTD
                      -> exists block, In desc (getAllPaddrAux [block] s)
                         /\ In block (getMappedBlocks pdbasepartition s)
-                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
             /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
         by (unfold deletePropsTmp in *; intuition).
       destruct HparentOfPart as [wrongParts (HparentOfPart & Hwrong & _)].
@@ -1286,7 +1286,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         assert(HnoDupList: NoDup (parentsList++[pdParent])).
         {
           unfold deletePropsTmp in *. apply parentOfPartNotInParentsListsTailPartial with pdbasepartition s
-            startaddr; unfold deletePropsTmp in *; intuition. exists wrongParts. split; trivial. intros oldPart Hold.
+            startBTD; unfold deletePropsTmp in *; intuition. exists wrongParts. split; trivial. intros oldPart Hold.
           specialize(Hwrong oldPart Hold). apply Hwrong.
         }
         apply NoDup_remove in HnoDupList. rewrite app_nil_r in HnoDupList. destruct HnoDupList. assumption.
@@ -1318,7 +1318,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             induction (getChildren (parent pdentry) s); simpl in *; try(congruence). apply in_or_app.
             destruct HisChild; auto. subst a. left. replace (maxAddr+1) with (S maxAddr); try(lia). simpl. auto.
           }
-          assert(HbeqPartStart: partition <> startaddr).
+          assert(HbeqPartStart: partition <> startBTD).
           { intro. subst partition. congruence. }
           specialize(Hwrong partition HpartIsSubParent HbeqPartStart). congruence.
         }
@@ -1340,13 +1340,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 /\ parent entry <> partition0)
           /\ (forall oldPart, In oldPart wrongParts
                -> (forall desc, In desc (getPartitions oldPart s0)
-                    -> desc <> startaddr -> ~In desc (getPartitions multiplexer s0))
+                    -> desc <> startBTD -> ~In desc (getPartitions multiplexer s0))
                   /\ (forall desc, In oldPart (desc :: filterOptionPaddr (completeParentsList desc s0))
-                      -> desc <> startaddr
+                      -> desc <> startBTD
                       -> exists block,
                           In desc (getAllPaddrAux [block] s0)
                           /\ In block (getMappedBlocks pdbasepartition s0)
-                          /\ sh1entryPDchild (CPaddr (block + sh1offset)) startaddr sInit))).
+                          /\ sh1entryPDchild (CPaddr (block + sh1offset)) startBTD sInit))).
         {
           assert(HparentOfParts0: exists wrongParts,
                 (forall partition entry,
@@ -1358,18 +1358,18 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                     /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
                 /\ (forall oldPart, In oldPart wrongParts
                     -> (forall desc, In desc (getPartitions oldPart s0)
-                          -> desc <> startaddr
+                          -> desc <> startBTD
                           -> ~In desc (getPartitions multiplexer s0))
                       /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s0))
-                         -> desc <> startaddr
+                         -> desc <> startBTD
                          -> exists block, In desc (getAllPaddrAux [block] s0)
                             /\ In block (getMappedBlocks pdbasepartition s0)
-                            /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                            /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
                 /\ (forall part, ~In part wrongParts -> isPDT part s0 -> In part (getPartitions multiplexer s0)))
             by (unfold deletePropsTmp in *; intuition).
           destruct HparentOfParts0 as [wrongPartss0 (HparentOfParts0 & Hwrongs0 & _)]. exists wrongPartss0. auto.
         }
-        apply isBuiltFromWriteAccessibleRecRecBis with pdbasepartition startaddr sInit s s' partition pdentry
+        apply isBuiltFromWriteAccessibleRecRecBis with pdbasepartition startBTD sInit s s' partition pdentry
             pdentryPdparent pdentryBase blockInParentPartitionAddr bentry newBentry (MPU pdentryPdparent) blockBase;
           auto; intuition.
       }
@@ -1424,10 +1424,10 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
       rewrite beqAddrTrue. rewrite <-beqAddrFalse in HbeqBlockBase.
       rewrite <-beqAddrFalse in HbeqBlockPart. rewrite removeDupIdentity; try(apply not_eq_sym; assumption).
       rewrite removeDupIdentity; try(apply not_eq_sym; assumption).
-      assert(HlookupStartNew: lookup startaddr (memory s') beqAddr = None).
+      assert(HlookupStartNew: lookup startBTD (memory s') beqAddr = None).
       {
-        simpl. destruct (beqAddr blockInParentPartitionAddr startaddr) eqn:HbeqBlockStart.
-        { rewrite <-DTL.beqAddrTrue in HbeqBlockStart. subst startaddr. congruence. }
+        simpl. destruct (beqAddr blockInParentPartitionAddr startBTD) eqn:HbeqBlockStart.
+        { rewrite <-DTL.beqAddrTrue in HbeqBlockStart. subst startBTD. congruence. }
         rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; auto.
       }
       repeat (split; trivial).
@@ -1455,7 +1455,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         assert(Hdisjoint: DisjointKSEntries s) by (unfold deletePropsTmp in *; intuition).
         assert(HbeqBaseParent: pdbasepartition <> pdParent).
         {
-          apply basePartNotLastInParentsListsPartial with startaddr (parentsList++[pdParent]) s0; trivial;
+          apply basePartNotLastInParentsListsPartial with startBTD (parentsList++[pdParent]) s0; trivial;
             only 1,3: (unfold deletePropsTmp in *; intuition).
           - assert(HparentOfParts0: exists wrongParts,
                   (forall partition entry,
@@ -1467,13 +1467,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                       /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
                   /\ (forall oldPart, In oldPart wrongParts
                       -> (forall desc, In desc (getPartitions oldPart s0)
-                            -> desc <> startaddr
+                            -> desc <> startBTD
                             -> ~In desc (getPartitions multiplexer s0))
                         /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s0))
-                           -> desc <> startaddr
+                           -> desc <> startBTD
                            -> exists block, In desc (getAllPaddrAux [block] s0)
                               /\ In block (getMappedBlocks pdbasepartition s0)
-                              /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                              /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
                   /\ (forall part, ~In part wrongParts -> isPDT part s0 -> In part (getPartitions multiplexer s0)))
               by (unfold deletePropsTmp in *; intuition).
             destruct HparentOfParts0 as [wrongPartss0 (HparentOfParts0 & Hwrongs0 & _)]. exists wrongPartss0.
@@ -1630,7 +1630,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
       rewrite HgetPartitionsEq in HparentBIsPart.
       assert(HgetChildrenEq: getChildren parent s' = getChildren parent s).
       {
-        assert(parent <> startaddr).
+        assert(parent <> startBTD).
         {
           unfold getChildren in HchildIsChild. intro. subst parent. rewrite HlookupStartNew in HchildIsChild.
           simpl in HchildIsChild. congruence.
@@ -1640,7 +1640,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                    try(unfold CBlockEntry;
                        destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia);
                        simpl; reflexivity).
-        apply partitionsArePDTPartialBis with blockToDelete startaddr; unfold deletePropsTmp in *; intuition.
+        apply partitionsArePDTPartialBis with blockToDelete startBTD; unfold deletePropsTmp in *; intuition.
       }
       rewrite HgetChildrenEq in HchildIsChild.
       assert(HpdparentIsPDT: isPDT pdParent s).
@@ -1672,11 +1672,11 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                             -> In partition (getPartitions multiplexer s)
                             -> getAccessibleMappedPaddr partition s' = getAccessibleMappedPaddr partition s).
       {
-        intros part HpartNotParent HpartBIsPart. destruct (beqAddr part startaddr) eqn:HbeqPartStart.
+        intros part HpartNotParent HpartBIsPart. destruct (beqAddr part startBTD) eqn:HbeqPartStart.
         - rewrite <-DTL.beqAddrTrue in HbeqPartStart. subst part. unfold getAccessibleMappedPaddr.
           unfold getAccessibleMappedBlocks. rewrite HlookupStartNew. rewrite HflagOr. reflexivity.
         - rewrite <-beqAddrFalse in *. subst s'. apply getAccessibleMappedPaddrEqBENotInPart; trivial.
-          + apply partitionsArePDTPartialBis with blockToDelete startaddr; trivial; unfold deletePropsTmp in *;
+          + apply partitionsArePDTPartialBis with blockToDelete startBTD; trivial; unfold deletePropsTmp in *;
               intuition.
           + unfold isBE. rewrite HlookupBlock. trivial.
           + intro Hcontra. assert(Hdisjoint: DisjointKSEntries s) by (unfold deletePropsTmp in *; intuition).
@@ -1696,12 +1696,12 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
       }
       assert(HchildIsPDT: isPDT child s).
       {
-        assert(child <> startaddr).
+        assert(child <> startBTD).
         {
           intro. subst child. unfold getMappedPaddr in *. unfold getMappedBlocks in *. unfold getKSEntries in *.
           rewrite HlookupStartNew in *. simpl in HaddrIsMappedInChild. congruence.
         }
-        apply childrenArePDTPartial with parent blockToDelete startaddr; trivial; unfold deletePropsTmp in *;
+        apply childrenArePDTPartial with parent blockToDelete startBTD; trivial; unfold deletePropsTmp in *;
           intuition.
       }
       assert(HgetMappedChild: getMappedPaddr child s' = getMappedPaddr child s).
@@ -1952,12 +1952,12 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           rewrite <-beqAddrFalse in HbeqParentPdParent. intro Hcontra. subst child.
           assert(HpdparentParentEq: parent = pdParent).
           {
-            assert(HisParent: forall partition pdparent, partition <> startaddr
+            assert(HisParent: forall partition pdparent, partition <> startBTD
               -> In pdparent (getPartitions multiplexer s)
               -> In partition (getChildren pdparent s)
               -> pdentryParent partition pdparent s) by (unfold deletePropsTmp in *; intuition).
-            assert(HbeqPartStart: partition <> startaddr).
-            { intro. subst startaddr. unfold isPDT in *. rewrite HflagOr in *. congruence. }
+            assert(HbeqPartStart: partition <> startBTD).
+            { intro. subst startBTD. unfold isPDT in *. rewrite HflagOr in *. congruence. }
             specialize(HisParent partition parent HbeqPartStart HparentBIsPart HchildIsChild).
             unfold pdentryParent in *. rewrite HlookupPart in *. subst parent. exfalso; congruence.
           }
@@ -1973,7 +1973,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   startaddr endaddr true s; assumption.
           }
           apply not_eq_sym. unfold deletePropsTmp in *.
-          apply basePartNotLastInParentsListsPartial with startaddr (parentsList++[pdParent]) s0; trivial;
+          apply basePartNotLastInParentsListsPartial with startBTD (parentsList++[pdParent]) s0; trivial;
             only 1,3: intuition.
           - assert(HparentOfParts0: exists wrongParts,
                 (forall partition entry,
@@ -1986,13 +1986,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                     /\ ADT.parent entry <> partition)
                 /\ (forall oldPart, In oldPart wrongParts
                     -> (forall desc, In desc (getPartitions oldPart s0)
-                          -> desc <> startaddr
+                          -> desc <> startBTD
                           -> ~In desc (getPartitions multiplexer s0))
                       /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s0))
-                         -> desc <> startaddr
+                         -> desc <> startBTD
                          -> exists block, In desc (getAllPaddrAux [block] s0)
                             /\ In block (getMappedBlocks pdbasepartition s0)
-                            /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sInit))
+                            /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sInit))
                 /\ (forall part, ~In part wrongParts -> isPDT part s0 -> In part (getPartitions multiplexer s0)))
               by intuition.
             destruct HparentOfParts0 as [wrongParts0 (HparentOfParts0 & Hwrongs0 & _)]. exists wrongParts0.
@@ -2151,7 +2151,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 /\ In partition (getPartitions multiplexer s0)
                 /\ getPartitions multiplexer s = getPartitions multiplexer s0
                 /\ partition <> constantRootPartM
-                /\ deletePropsTmp sAnc s0 pdbasepartition blockToDelete startaddr
+                /\ deletePropsTmp sAnc s0 pdbasepartition blockToDelete startBTD
                 /\ isParentsList sInit parentsList pdbasepartition
                 /\ s0 = last statesList sInit
                 /\ partition = last parentsList pdbasepartition
@@ -2193,15 +2193,15 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                              -> In addr (getMappedPaddr child s)
                              -> In addr (getAccessibleMappedPaddr child s)))
                 /\ P sAnc sInit
-                /\ deletePropsTmp sAnc sInit pdbasepartition blockToDelete startaddr
+                /\ deletePropsTmp sAnc sInit pdbasepartition blockToDelete startBTD
                 /\ isBuiltFromWriteAccessibleRec sInit s0 statesList parentsList pdbasepartition startaddr endaddr
                       true
                 /\ accessibleParentPaddrIsAccessibleIntoChild sInit
-                /\ bentryStartAddr blockToDelete startaddr s0
-                /\ lookup startaddr (memory s0) beqAddr = None
-                /\ lookup startaddr (memory sInit) beqAddr = None
+                /\ bentryStartAddr blockToDelete startBTD s0
+                /\ lookup startBTD (memory s0) beqAddr = None
+                /\ lookup startBTD (memory sInit) beqAddr = None
                 /\ (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s0))
-                      -> sh1entryPDchild (CPaddr (block + sh1offset)) startaddr sAnc -> bentryPFlag block true s0)
+                      -> sh1entryPDchild (CPaddr (block + sh1offset)) startBTD sAnc -> bentryPFlag block true s0)
                 /\ (forall kernel, completeListOfKernels kernel s0 = completeListOfKernels kernel sInit)
       ). assumption.
     }
@@ -2368,12 +2368,12 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
               /\ (part = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> part)
           /\ (forall oldPart, In oldPart wrongParts
               -> (forall desc, In desc (getPartitions oldPart sInit)
-                    -> desc <> startaddr -> ~In desc (getPartitions multiplexer sInit))
+                    -> desc <> startBTD -> ~In desc (getPartitions multiplexer sInit))
                  /\ (forall desc, In oldPart (desc :: filterOptionPaddr (completeParentsList desc sInit))
-                      -> desc <> startaddr
+                      -> desc <> startBTD
                       -> exists block, In desc (getAllPaddrAux [block] sInit)
                             /\ In block (getMappedBlocks pdbasepartition sInit)
-                            /\ sh1entryPDchild (CPaddr (block + sh1offset)) startaddr sAnc))).
+                            /\ sh1entryPDchild (CPaddr (block + sh1offset)) startBTD sAnc))).
         {
           assert(HparentOfPart: exists wrongParts,
               (forall partition entry,
@@ -2386,13 +2386,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   /\ parent entry <> partition)
               /\ (forall oldPart, In oldPart wrongParts
                   -> (forall desc, In desc (getPartitions oldPart sInit)
-                        -> desc <> startaddr
+                        -> desc <> startBTD
                         -> ~In desc (getPartitions multiplexer sInit))
                     /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc sInit))
-                       -> desc <> startaddr
+                       -> desc <> startBTD
                        -> exists block, In desc (getAllPaddrAux [block] sInit)
                           /\ In block (getMappedBlocks pdbasepartition sInit)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc))
+                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc))
               /\ (forall part, ~In part wrongParts -> isPDT part sInit -> In part (getPartitions multiplexer sInit)))
             by (unfold deletePropsTmp in *; intuition).
           destruct HparentOfPart as [wrongPart (HparentOfPart & Hwrong & _)]. exists wrongPart. auto.
@@ -2408,7 +2408,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
               /\ (part = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> part)
           /\ (forall oldPart, In oldPart wrongParts
               -> forall desc, In desc (getPartitions oldPart sInit)
-                  -> desc <> startaddr -> ~In desc (getPartitions multiplexer sInit))).
+                  -> desc <> startBTD -> ~In desc (getPartitions multiplexer sInit))).
         {
           destruct HparentOfPartsInit as [wrongPart (HparentOfPart & Hwrong)]. exists wrongPart. split; trivial.
           intros oldPart Hold. apply Hwrong; assumption.
@@ -2416,7 +2416,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
        assert(HnoDupParentsList: NoDup (parentsList++[pdParent])).
        {
          unfold deletePropsTmp in HconsistInit. rewrite HgetPartEqs0sInit in HbaseIsPart.
-         apply parentOfPartNotInParentsListsTailPartial with pdbasepartition sInit startaddr; trivial; intuition.
+         apply parentOfPartNotInParentsListsTailPartial with pdbasepartition sInit startBTD; trivial; intuition.
        }
        apply NoDup_remove_2 in HnoDupParentsList. rewrite app_nil_r in HnoDupParentsList.
        assert(HcurrPartEqsInit: currentPartition s0 = currentPartition sInit).
@@ -2444,13 +2444,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   /\ parent entry <> partition)
               /\ (forall oldPart, In oldPart wrongParts
                   -> (forall desc, In desc (getPartitions oldPart s0)
-                        -> desc <> startaddr
+                        -> desc <> startBTD
                         -> ~In desc (getPartitions multiplexer s0))
                     /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s0))
-                       -> desc <> startaddr
+                       -> desc <> startBTD
                        -> exists block, In desc (getAllPaddrAux [block] s0)
                           /\ In block (getMappedBlocks pdbasepartition s0)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc))
+                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc))
               /\ (forall part, ~In part wrongParts -> isPDT part s0 -> In part (getPartitions multiplexer s0)))
             by (unfold deletePropsTmp in *; intuition).
           destruct HparentOfPart as [wrongPart (HparentOfPart & Hwrong & _)]. subst pdParent.
@@ -2468,8 +2468,8 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
               induction (getChildren (parent pdentryPart) s0); simpl in *; try(congruence). apply in_or_app.
               destruct HisChild; auto. subst a1. left. replace(maxAddr+1) with (S maxAddr); try(lia). simpl. auto.
             }
-            assert(HbeqPartStart: partition <> startaddr).
-            { intro. subst startaddr. congruence. }
+            assert(HbeqPartStart: partition <> startBTD).
+            { intro. subst startBTD. congruence. }
             specialize(Hwrong partition HpartIsSub HbeqPartStart). congruence.
           }
           specialize(HparentIsPart HparentNotWrong HpartNotRoot). apply HparentIsPart.
@@ -2480,7 +2480,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
        {
          unfold deletePropsTmp in HconsistInit. rewrite HgetPartEqs0sInit in HbaseIsPart.
          destruct HbaseBlock as [blockBase [bentryBase [bentryBasesInit HbaseBlock]]].
-         apply isBuiltFromWriteAccessibleRecRecBis with pdbasepartition startaddr sAnc s0 s partition pdentryPart
+         apply isBuiltFromWriteAccessibleRecRecBis with pdbasepartition startBTD sAnc s0 s partition pdentryPart
               pdentryParent pdentryBase blockInParentPartitionAddr bentry newBentry [] blockBase; auto; intuition.
        }
 
@@ -2519,10 +2519,10 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          rewrite removeDupIdentity in Hres; intuition.
        }
 
-       assert(HlookupStarts: lookup startaddr (memory s) beqAddr = None).
+       assert(HlookupStarts: lookup startBTD (memory s) beqAddr = None).
        {
-         rewrite Hs. simpl. destruct (beqAddr blockInParentPartitionAddr startaddr) eqn:HbeqBlockStart.
-          { rewrite <-DTL.beqAddrTrue in HbeqBlockStart. subst startaddr. congruence. }
+         rewrite Hs. simpl. destruct (beqAddr blockInParentPartitionAddr startBTD) eqn:HbeqBlockStart.
+          { rewrite <-DTL.beqAddrTrue in HbeqBlockStart. subst startBTD. congruence. }
           rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; auto.
        }
 
@@ -2548,10 +2548,10 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
           }
           rewrite Hs. unfold deletePropsTmp in *. apply getPartitionsEqBEPDflagFalse with bentry
-            (CPaddr (blockInParentPartitionAddr+sh1offset)) blockToDelete startaddr; trivial; intuition.
+            (CPaddr (blockInParentPartitionAddr+sh1offset)) blockToDelete startBTD; trivial; intuition.
         }
 
-       assert(Hconss: deletePropsTmp sAnc s pdbasepartition blockToDelete startaddr).
+       assert(Hconss: deletePropsTmp sAnc s pdbasepartition blockToDelete startBTD).
        {
          assert(HnullExists: nullAddrExists s).
          { (* BEGIN nullAddrExists s *)
@@ -2824,7 +2824,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          }
 
          assert(forall part block sh1entryaddr sh1entry,
-            sh1entry.(PDchild) <> startaddr
+            sh1entry.(PDchild) <> startBTD
             -> In part (getPartitions multiplexer s)
             -> In block (getMappedBlocks part s)
             -> sh1entryaddr = CPaddr (block+sh1offset)
@@ -2833,7 +2833,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             -> isBE sh1entry.(inChildLocation) s).
          { (* BEGIN sh1InChildLocationIsBE s *)
            assert(Hcons0: forall part block sh1entryaddr sh1entry,
-            sh1entry.(PDchild) <> startaddr
+            sh1entry.(PDchild) <> startBTD
             -> In part (getPartitions multiplexer s0)
             -> In block (getMappedBlocks part s0)
             -> sh1entryaddr = CPaddr (block+sh1offset)
@@ -2870,7 +2870,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
 
          assert(forall addr nextKSaddr nextKS,
           (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-            -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc
+            -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc
             -> ~In nextKS (getAllPaddrAux [block] s))
           -> isKS addr s
           -> nextKSAddr addr nextKSaddr s
@@ -2880,7 +2880,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          { (* BEGIN NextKSIsKS s *)
            assert(Hcons0: forall addr nextKSaddr nextKS,
             (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s0))
-              -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc
+              -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc
               -> ~In nextKS (getAllPaddrAux [block] s0))
             -> isKS addr s0
             -> nextKSAddr addr nextKSaddr s0
@@ -2919,7 +2919,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
              rewrite <-beqAddrFalse in HbeqBlockNextAddr. rewrite removeDupIdentity in HnextKSentry; auto.
            }
             assert(Hexcepts0: forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s0))
-              -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc
+              -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc
               -> ~In nextKS (getAllPaddrAux [block] s0)).
             {
               intros block HblockIsKSE HPDchild.
@@ -3184,11 +3184,11 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
            (* END noDupPartitionTree *)
          }
 
-         assert(forall partition pdparent, partition <> startaddr
+         assert(forall partition pdparent, partition <> startBTD
           -> In pdparent (getPartitions multiplexer s)
           -> In partition (getChildren pdparent s) -> StateLib.pdentryParent partition pdparent s).
          { (* BEGIN isParent s *)
-           assert(Hcons0: forall partition pdparent, partition <> startaddr
+           assert(Hcons0: forall partition pdparent, partition <> startBTD
             -> In pdparent (getPartitions multiplexer s0) -> In partition (getChildren pdparent s0)
             -> StateLib.pdentryParent partition pdparent s0) by (unfold deletePropsTmp in *; intuition).
            intros part parent HbeqPartStart Hparent'IsPart HpartitionIsChild.
@@ -3285,13 +3285,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 /\ parent entry <> partition)
             /\ (forall oldPart, In oldPart wrongParts
                 -> (forall desc, In desc (getPartitions oldPart s)
-                      -> desc <> startaddr
+                      -> desc <> startBTD
                       -> ~In desc (getPartitions multiplexer s))
                   /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                     -> desc <> startaddr
+                     -> desc <> startBTD
                      -> exists block, In desc (getAllPaddrAux [block] s)
                         /\ In block (getMappedBlocks pdbasepartition s)
-                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc))
+                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc))
             /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s))).
          { (* BEGIN parentOfPartitionIsPartition s *)
             assert(Hcons0: exists wrongParts,
@@ -3305,13 +3305,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   /\ parent entry <> partition)
               /\ (forall oldPart, In oldPart wrongParts
                   -> (forall desc, In desc (getPartitions oldPart s0)
-                        -> desc <> startaddr
+                        -> desc <> startBTD
                         -> ~In desc (getPartitions multiplexer s0))
                     /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s0))
-                       -> desc <> startaddr
+                       -> desc <> startBTD
                        -> exists block, In desc (getAllPaddrAux [block] s0)
                           /\ In block (getMappedBlocks pdbasepartition s0)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc))
+                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc))
               /\ (forall part, ~In part wrongParts -> isPDT part s0 -> In part (getPartitions multiplexer s0)))
               by (unfold deletePropsTmp in *; intuition).
             destruct Hcons0 as [wrongParts (HparentOfPart & Hwrong & HPDTsAreParts)]. exists wrongParts.
@@ -3325,13 +3325,13 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   /\ parent entry <> partition)
               /\ (forall oldPart, In oldPart wrongParts
                   -> (forall desc, In desc (getPartitions oldPart s)
-                        -> desc <> startaddr
+                        -> desc <> startBTD
                         -> ~In desc (getPartitions multiplexer s))
                     /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                       -> desc <> startaddr
+                       -> desc <> startBTD
                        -> exists block, In desc (getAllPaddrAux [block] s)
                           /\ In block (getMappedBlocks pdbasepartition s)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc))).
+                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc))).
             {
               unfold deletePropsTmp in Hconsists0.
               apply parentOfPartitionIsPartitionPreservedIsBuiltPartial with s s0 pdParent pdentryParent
@@ -3906,7 +3906,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          }
 
          assert(forall part block child startBlock,
-            child <> startaddr
+            child <> startBTD
             -> In part (getPartitions multiplexer s)
             -> In block (getMappedBlocks part s)
             -> sh1entryPDchild (CPaddr (block + sh1offset)) child s
@@ -3926,7 +3926,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          { (* BEGIN sharedBlockNoPDflagNoLocIsKern s *)
             intros part block child startBlock HbeqChildStart.
             assert(Hcons0: forall part block child startBlock,
-              child <> startaddr
+              child <> startBTD
               -> In part (getPartitions multiplexer s0)
               -> In block (getMappedBlocks part s0)
               -> sh1entryPDchild (CPaddr (block + sh1offset)) child s0
@@ -3979,7 +3979,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          }
 
          assert(forall partition block sh1entryaddr blockChild idchild,
-            idchild <> startaddr
+            idchild <> startBTD
             -> In partition (getPartitions multiplexer s)
             -> In block (getMappedBlocks partition s)
             -> sh1entryAddr block sh1entryaddr s
@@ -3990,7 +3990,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             -> forall addr, In addr (getAllPaddrAux [block] s) -> In addr (getMappedPaddr idchild s)).
          { (* BEGIN sharedBlocksAdressesAreAllMappedInChild s *)
             assert(Hcons0: forall partition block sh1entryaddr blockChild idchild,
-              idchild <> startaddr
+              idchild <> startBTD
               -> In partition (getPartitions multiplexer s0)
               -> In block (getMappedBlocks partition s0)
               -> sh1entryAddr block sh1entryaddr s0
@@ -4037,7 +4037,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
 
          assert(forall kernel, isKS kernel s
           -> (forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-                -> sh1entryPDchild (CPaddr (block+sh1offset)) startaddr sAnc
+                -> sh1entryPDchild (CPaddr (block+sh1offset)) startBTD sAnc
                 -> ~In kernel (getAllPaddrAux [block] s))
           -> exists part pdentry, In part (getPartitions multiplexer s)
               /\ lookup part (memory s) beqAddr = Some (PDT pdentry)
@@ -4136,12 +4136,12 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                    try(unfold CBlockEntry;
                        destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia);
                        simpl; reflexivity).
-              assert(parent <> startaddr).
+              assert(parent <> startBTD).
               {
-                intro. subst startaddr. unfold getChildren in *. rewrite HlookupStarts in *. simpl in HchildIsChild.
+                intro. subst startBTD. unfold getChildren in *. rewrite HlookupStarts in *. simpl in HchildIsChild.
                 congruence.
               }
-             apply partitionsArePDTPartialBis with blockToDelete startaddr; unfold deletePropsTmp in *; trivial;
+             apply partitionsArePDTPartialBis with blockToDelete startBTD; unfold deletePropsTmp in *; trivial;
               intuition.
            }
            rewrite HgetChildrenEq in HchildIsChild.
@@ -4583,7 +4583,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           }
 
           assert(forall partition block sh1entryaddr blockChild idchild startBlock,
-            idchild <> startaddr
+            idchild <> startBTD
             -> In partition (getPartitions multiplexer s)
             -> In block (getMappedBlocks partition s)
             -> sh1entryAddr block sh1entryaddr s
@@ -4603,7 +4603,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           }
 
           assert(forall partition block sh1entryaddr blockChild idchild,
-            idchild <> startaddr
+            idchild <> startBTD
             -> In partition (getPartitions multiplexer s)
             -> In block (getMappedBlocks partition s)
             -> sh1entryAddr block sh1entryaddr s
@@ -4632,7 +4632,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           }
           specialize(Hlength (pdParent::parentsL) HparentsLRec). simpl in Hlength. lia.
         }
-        assert(bentryStartAddr blockToDelete startaddr s).
+        assert(bentryStartAddr blockToDelete startBTD s).
         {
           unfold bentryStartAddr in *. rewrite Hs. simpl.
           destruct (beqAddr blockInParentPartitionAddr blockToDelete) eqn:HbeqBlocks.
@@ -4645,7 +4645,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           intro part. rewrite Hs. apply getKSEntriesEqBE; assumption.
         }
         assert(forall block, In block (filterOptionPaddr (getKSEntries pdbasepartition s))
-          -> sh1entryPDchild (CPaddr (block + sh1offset)) startaddr sAnc -> bentryPFlag block true s).
+          -> sh1entryPDchild (CPaddr (block + sh1offset)) startBTD sAnc -> bentryPFlag block true s).
         {
           intros block HblockIsKSE HPDchild. rewrite HgetKSEntriesEq in *.
           specialize(HKSEArePress0 block HblockIsKSE HPDchild). unfold bentryPFlag in *. rewrite Hs. simpl.

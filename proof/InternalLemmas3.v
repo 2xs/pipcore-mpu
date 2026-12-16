@@ -5930,3 +5930,44 @@ destruct parentsList.
 - simpl in HnoDup. apply NoDup_cons_iff in HnoDup. destruct HnoDup as [HnoDup _].
   assert(In p (parentsList ++ p :: parentsList)) by apply in_elt. congruence.
 Qed.
+
+Lemma isListOfKernelsAuxEqPDTRev partition addr newEntry kernList s0:
+isPDT addr s0
+-> isListOfKernelsAux kernList partition s0
+-> isListOfKernelsAux kernList partition {|
+                                           currentPartition := currentPartition s0;
+                                           memory := add addr (PDT newEntry)
+                                                       (memory s0) beqAddr
+                                         |}.
+Proof.
+intro HaddrIsPDT. unfold isPDT in *. revert partition. induction kernList.
+- intuition.
+- intros partition HlistIsListOkKerns. simpl in *.
+  destruct (beqAddr addr (CPaddr (partition + nextoffset))) eqn:HbeqAddrNextOffset.
+  {
+    destruct HlistIsListOkKerns as (Hlookup & _). rewrite <-DTL.beqAddrTrue in HbeqAddrNextOffset. subst addr.
+    rewrite Hlookup in *. exfalso; congruence.
+  }
+  rewrite <-beqAddrFalse in HbeqAddrNextOffset. rewrite removeDupIdentity; intuition.
+Qed.
+
+Lemma isListOfKernelsEqPDTRev partition addr newEntry kernList pdentry s0:
+lookup addr (memory s0) beqAddr = Some (PDT pdentry) ->
+structure pdentry = structure newEntry
+-> isListOfKernels kernList partition s0
+-> isListOfKernels kernList partition {|
+                                        currentPartition := currentPartition s0;
+                                        memory := add addr (PDT newEntry)
+                                                    (memory s0) beqAddr
+                                      |}.
+Proof.
+intros HlookupAddr HstructureEq HisKernLists. destruct kernList.
+- intuition.
+- simpl in *. destruct HisKernLists as [newPdentry (HlookupPart & HbeqStructNull & HstructEq & HisKernLists)].
+  destruct (beqAddr addr partition) eqn:HbeqAddrPart.
+  + exists newEntry. subst p. rewrite <-DTL.beqAddrTrue in HbeqAddrPart. subst addr. rewrite HlookupAddr in *.
+    injection HlookupPart as HpdentriesEq. subst newPdentry. rewrite <-HstructureEq in *. do 3 (split; auto).
+    apply isListOfKernelsAuxEqPDTRev; trivial. unfold isPDT. rewrite HlookupAddr. trivial.
+  + exists newPdentry. rewrite <-beqAddrFalse in HbeqAddrPart. rewrite removeDupIdentity; intuition.
+    apply isListOfKernelsAuxEqPDTRev; trivial. unfold isPDT. rewrite HlookupAddr. trivial.
+Qed.

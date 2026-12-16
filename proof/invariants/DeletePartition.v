@@ -39,7 +39,7 @@ Require Import Proof.Isolation Proof.Hoare Proof.Consistency Proof.WeakestPrecon
 Proof.StateLib (*Proof.InternalLemmas*) Proof.InternalLemmas2 Proof.DependentTypeLemmas Proof.InternalLemmas3.
 
 Require Import Invariants findBlockInKSWithAddr eraseBlock checkBlockCut isBuiltFromWriteAccessibleRec.
-Require Import  writeAccessibleToAncestorsIfNotCutRec deleteProps initStructure.
+Require Import  writeAccessPartial deleteProps initStructure.
 
 Require Import Model.Monad.
 
@@ -211,275 +211,6 @@ Definition deleteProps s0 s currentPart blockToDelete blockStartAddr:=
               /\ In blockChild (getMappedBlocks idchild s))
   /\ partitionsIsolation s /\ kernelDataIsolation s /\ verticalSharing s.
 
-Definition deletePropsTmp s0 s currentPart blockToDelete blockStartAddr:=
-  nullAddrExists s
-  /\ wellFormedFstShadowIfBlockEntry s
-  /\ (*partial PDTIfPDFlag*)
-      (forall idPDchild sh1entryaddr part, idPDchild <> blockToDelete
-        -> In part (getPartitions multiplexer s)
-        -> In idPDchild (getMappedBlocks part s)
-        -> true = checkChild idPDchild s sh1entryaddr /\ sh1entryAddr idPDchild sh1entryaddr s
-        -> bentryAFlag idPDchild false s /\ bentryPFlag idPDchild true s
-            /\ (exists startaddr, bentryStartAddr idPDchild startaddr s /\ entryPDT idPDchild startaddr s))
-  /\ AccessibleNoPDFlag s
-  /\ FirstFreeSlotPointerIsBEAndFreeSlot s
-  /\ multiplexerIsPDT s
-  /\ currentPartitionInPartitionsList s
-  /\ wellFormedShadowCutIfBlockEntry s
-  /\ BlocksRangeFromKernelStartIsBE s
-  /\ KernelStructureStartFromBlockEntryAddrIsKS s
-  /\ (*partial sh1InChildLocationIsBE*)
-      (forall part block sh1entryaddr sh1entry,
-        sh1entry.(PDchild) <> blockStartAddr
-        -> In part (getPartitions multiplexer s)
-        -> In block (getMappedBlocks part s)
-        -> sh1entryaddr = CPaddr (block+sh1offset)
-        -> lookup sh1entryaddr (memory s) beqAddr = Some (SHE sh1entry)
-        -> sh1entry.(inChildLocation) <> nullAddr
-        -> isBE sh1entry.(inChildLocation) s)
-  /\ StructurePointerIsKS s
-  /\ (*partial NextKSIsKS*)
-      (forall addr nextKSaddr nextKS,
-        (forall block, In block (filterOptionPaddr (getKSEntries currentPart s))
-          -> sh1entryPDchild (CPaddr (block+sh1offset)) blockStartAddr s0
-          -> ~In nextKS (getAllPaddrAux [block] s))
-        -> isKS addr s
-        -> nextKSAddr addr nextKSaddr s
-        -> nextKSentry nextKSaddr nextKS s
-        -> nextKS <> nullAddr
-        -> isKS nextKS s)
-  /\ NextKSOffsetIsPADDR s
-  /\ NoDupInFreeSlotsList s
-  /\ freeSlotsListIsFreeSlot s
-  /\ DisjointFreeSlotsLists s
-  /\ inclFreeSlotsBlockEntries s
-  /\ DisjointKSEntries s
-  /\ noDupPartitionTree s
-  /\ (*partial isParent*)
-      (forall partition pdparent,
-        partition <> blockStartAddr
-        -> In pdparent (getPartitions multiplexer s)
-        -> In partition (getChildren pdparent s) -> pdentryParent partition pdparent s)
-  /\ isChild s
-  /\ noDupKSEntriesList s
-  /\ wellFormedBlock s
-  /\ (*partial parentOfPartitionIsPartition + PDTsAreParts*)
-      (exists wrongParts,
-              (forall partition entry,
-                lookup partition (memory s) beqAddr = Some (PDT entry)
-                -> (~In (parent entry) wrongParts
-                    -> partition <> constantRootPartM
-                    -> (exists parentEntry, lookup (parent entry) (memory s) beqAddr = Some (PDT parentEntry))
-                        /\ In (parent entry) (getPartitions multiplexer s))
-                  /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
-              /\ (forall oldPart, In oldPart wrongParts
-                  -> (forall desc, In desc (getPartitions oldPart s)
-                        -> desc <> blockStartAddr
-                        -> ~In desc (getPartitions multiplexer s))
-                    /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                       -> desc <> blockStartAddr
-                       -> exists block, In desc (getAllPaddrAux [block] s)
-                          /\ In block (getMappedBlocks currentPart s)
-                          /\ sh1entryPDchild (CPaddr (block+sh1offset)) blockStartAddr s0))
-              /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
-  /\ NbFreeSlotsISNbFreeSlotsInList s
-  /\ maxNbPrepareIsMaxNbKernels s
-  /\ blockInChildHasAtLeastEquivalentBlockInParent s
-  /\ partitionTreeIsTree s
-  /\ nextKernelIsValid s
-  /\ noDupListOfKerns s
-  /\ MPUsizeIsBelowMax s
-  /\ originIsParentBlocksStart s
-  /\ nextImpliesBlockWasCut s
-  /\ blocksAddressesTypes s
-  /\ notPDTIfNotPDflag s
-  /\ nextKernAddrIsInSameBlock s
-  /\ PDflagMeansNoChild s
-  /\ nbPrepareIsNbKern s
-  /\ pdchildIsPDT s
-  /\ childBlockNullIfChildNull s
-  /\ accessibleBlocksArePresent s
-  /\ sharedBlockIsPresent s
-  /\ (*partial sharedBlockNoPDflagNoLocIsKern (modified version)*)
-      (forall part block child startaddr,
-        child <> blockStartAddr
-        -> In part (getPartitions multiplexer s)
-        -> In block (getMappedBlocks part s)
-        -> sh1entryPDchild (CPaddr (block + sh1offset)) child s
-        -> child <> nullAddr
-        -> sh1entryPDflag (CPaddr (block + sh1offset)) false s
-        -> sh1entryInChildLocationWeak (CPaddr (block + sh1offset)) nullAddr s
-        -> bentryStartAddr block startaddr s
-        -> In startaddr (getConfigBlocks child s)
-            /\ (forall addr child2, In addr (getAllPaddrAux [block] s)
-                  -> In child2 (getChildren part s)
-                  -> ~In addr (getMappedPaddr child2 s))
-            /\ (forall (addr:paddr) endaddr part2, bentryEndAddr block endaddr s
-                  -> In part2 (getPartitions multiplexer s)
-                  -> startaddr+Constants.kernelStructureTotalLength <= addr
-                  -> addr < endaddr
-                  -> ~In addr (getConfigPaddr part2 s)))
-  /\ partitionNotAutoMapped s
-  /\ configAddrNotMappedInChild s
-  /\ fullKernelIsInOneBlock s
-  /\ (*partial sharedBlocksAdressesAreAllMappedInChild*)
-      (forall partition block sh1entryaddr blockChild idchild,
-        idchild <> blockStartAddr
-        -> In partition (getPartitions multiplexer s)
-        -> In block (getMappedBlocks partition s)
-        -> sh1entryAddr block sh1entryaddr s
-        -> sh1entryPDchild sh1entryaddr idchild s
-        -> sh1entryInChildLocationWeak sh1entryaddr blockChild s
-        -> idchild <> nullAddr
-        -> blockChild <> nullAddr
-        -> forall addr, In addr (getAllPaddrAux [block] s) -> In addr (getMappedPaddr idchild s))
-  /\ kernInSameBlock s
-  /\ blockAndSh1InSameBlock s
-  /\ blockAndSceInSameBlock s
-  /\ (*partial kernelIsSomePartsConfig s*)
-      (forall kernel, isKS kernel s
-        -> (forall block, In block (filterOptionPaddr (getKSEntries currentPart s))
-              -> sh1entryPDchild (CPaddr (block+sh1offset)) blockStartAddr s0
-              -> ~In kernel (getAllPaddrAux [block] s))
-        -> exists part pdentry, In part (getPartitions multiplexer s)
-            /\ lookup part (memory s) beqAddr = Some (PDT pdentry)
-            /\ In kernel (completeListOfKernels (structure pdentry) s))
-  /\ PDTisNoConfigInChild s /\ PDTisNoConfigInPart s /\ usedPaddrAreShared s /\ indexIsDistFromKern s
-  /\ blockAndNextInSameBlock s /\ deadPDTAddrs s
-  /\ noDupMappedPaddrList s (* /\ accessibleParentPaddrIsAccessibleIntoChild s *) /\ sharedBlockPointsToChild s
-  /\ adressesRangePreservedIfOriginAndNextOk s /\ childsBlocksPropsInParent s /\ noChildImpliesAddressesNotShared s
-  /\ kernelsAreNotAccessible s /\ blockAndNextAreSideBySide s /\ parentBlocksBoundsIfNoNext s
-  /\ (*partial childLocMappedInChild*)
-      (forall partition block sh1entryaddr blockChild idchild startaddr,
-        idchild <> blockStartAddr
-        -> In partition (getPartitions multiplexer s)
-        -> In block (getMappedBlocks partition s)
-        -> sh1entryAddr block sh1entryaddr s
-        -> sh1entryPDchild sh1entryaddr idchild s
-        -> sh1entryInChildLocationWeak sh1entryaddr blockChild s
-        -> idchild <> nullAddr
-        -> bentryStartAddr block startaddr s
-        -> ~ isKS startaddr s
-        -> blockChild <> nullAddr
-            /\ In blockChild (getMappedBlocks idchild s) /\ bentryStartAddr blockChild startaddr s)
-  /\ (*partial childLocHasSameStart*)
-      (forall partition block sh1entryaddr blockChild idchild,
-        idchild <> blockStartAddr
-        -> In partition (getPartitions multiplexer s)
-        -> In block (getMappedBlocks partition s)
-        -> sh1entryAddr block sh1entryaddr s
-        -> sh1entryPDchild sh1entryaddr idchild s
-        -> sh1entryInChildLocationWeak sh1entryaddr blockChild s
-        -> idchild <> nullAddr
-        -> blockChild <> nullAddr
-        -> (forall startaddr, bentryStartAddr block startaddr s -> bentryStartAddr blockChild startaddr s)
-              /\ In blockChild (getMappedBlocks idchild s))
-  /\ partitionsIsolation s /\ kernelDataIsolation s /\ verticalSharing s.
-
-Lemma writeAccessibleRecAuxPartial (timeout : nat) (pdbasepartition partition blockToDelete blockTDStart startaddr
-  endaddr: paddr) (flag : bool) (P : state -> state -> Prop):
-{{fun s => exists sInit,
-            deletePropsTmp sInit s pdbasepartition blockToDelete blockTDStart
-             /\ (forall parentsList, isParentsList s parentsList partition
-                                      -> length parentsList < timeout)
-             /\ In startaddr (getMappedPaddr partition s)
-             /\ ~isPDT startaddr s
-             /\ (exists s0 pdparent statesList parentsList,
-                    deletePropsTmp sInit s0 pdbasepartition blockToDelete blockTDStart /\ P sInit s0
-                    /\ isParentsList s0 parentsList pdbasepartition
-                    /\ s = last statesList s0
-                    /\ partition = last parentsList pdbasepartition
-                    /\ (exists pdentryBase, lookup pdbasepartition (memory s) beqAddr = Some (PDT pdentryBase)
-                                          /\ lookup pdbasepartition (memory s0) beqAddr = Some (PDT pdentryBase))
-                    /\ (exists ancestorEntry, lookup partition (memory s) beqAddr = Some (PDT ancestorEntry)
-                                              /\ (partition <> constantRootPartM /\ pdparent = parent ancestorEntry
-                                                  \/ partition = constantRootPartM /\ pdparent = nullAddr))
-                    /\ In pdbasepartition (getPartitions multiplexer s0)
-                    /\ In partition (getPartitions multiplexer s0)
-                    /\ (exists blockBase bentryBase bentryBases0,
-                          lookup blockBase (memory s0) beqAddr = Some (BE bentryBases0)
-                          /\ bentryPFlag blockBase true s0
-                          /\ bentryAFlag blockBase true s0
-                          /\ In blockBase (getMappedBlocks pdbasepartition s0)
-                          /\ In blockBase (getAccessibleMappedBlocks pdbasepartition s0)
-                          /\ bentryStartAddr blockBase startaddr s0
-                          /\ bentryEndAddr blockBase endaddr s0
-                          /\ false = checkChild blockBase s0 (CPaddr (blockBase + sh1offset))
-                          /\ lookup blockBase (memory s) beqAddr = Some (BE bentryBase)
-                          /\ bentryPFlag blockBase true s
-                          /\ bentryAFlag blockBase true s
-                          /\ In blockBase (getMappedBlocks pdbasepartition s)
-                          /\ bentryStartAddr blockBase startaddr s
-                          /\ bentryEndAddr blockBase endaddr s
-                          /\ false = checkChild blockBase s (CPaddr (blockBase + sh1offset)))
-                    /\ (exists blockPart bentryPart,
-                          lookup blockPart (memory s) beqAddr = Some (BE bentryPart)
-                          /\ bentryPFlag blockPart true s
-                          /\ In blockPart (getMappedBlocks partition s)
-                          /\ bentryStartAddr blockPart startaddr s
-                          /\ bentryEndAddr blockPart endaddr s
-                          /\ false = checkChild blockPart s (CPaddr (blockPart + sh1offset)))
-                    /\ (exists blockaddr bentry,
-                          lookup blockaddr (memory s) beqAddr = Some (BE bentry)
-                          /\ bentryPFlag blockaddr true s
-                          /\ (flag = true -> bentryAFlag blockaddr true s)
-                          /\ In blockaddr (getMappedBlocks partition s)
-                          /\ bentryStartAddr blockaddr startaddr s
-                          /\ bentryEndAddr blockaddr endaddr s
-                          /\ (s = s0 \/
-                                  (forall parent child addr,
-                                          ((child <> partition /\ child <> pdbasepartition)
-                                            \/ ~ In addr (getAllPaddrAux [blockaddr] s))
-                                          -> In parent (getPartitions multiplexer s)
-                                          -> In child (getChildren parent s)
-                                          -> In addr (getAccessibleMappedPaddr parent s)
-                                          -> In addr (getMappedPaddr child s)
-                                          -> In addr (getAccessibleMappedPaddr child s))))
-                    /\ isBuiltFromWriteAccessibleRec s0 s statesList parentsList pdbasepartition startaddr endaddr
-                            flag
-                    /\ accessibleParentPaddrIsAccessibleIntoChild s0
-                    /\ ~isPDT startaddr s0
-                    /\ (forall kernel, completeListOfKernels kernel s = completeListOfKernels kernel s0))
-}}
-Internal.writeAccessibleRecAux timeout partition startaddr endaddr flag
-{{fun writeSucceded s => exists sInit,
-      deletePropsTmp sInit s pdbasepartition blockToDelete blockTDStart /\
-      exists s0 pdentryBase statesList parentsList,
-        (* Common properties *)
-        deletePropsTmp sInit s0 pdbasepartition blockToDelete startaddr /\ P sInit s0
-        /\ isParentsList s0 parentsList pdbasepartition
-        /\ s = last statesList s0
-        /\ lookup pdbasepartition (memory s0) beqAddr = Some (PDT pdentryBase)
-        /\ lookup pdbasepartition (memory s) beqAddr = Some (PDT pdentryBase)
-        /\ In pdbasepartition (getPartitions multiplexer s0)
-        (*Propagation properties*)
-        /\ (exists blockBase bentryBase bentryBases0,
-              lookup blockBase (memory s0) beqAddr = Some (BE bentryBases0)
-              /\ bentryPFlag blockBase true s0
-              /\ bentryAFlag blockBase true s0
-              /\ In blockBase (getMappedBlocks pdbasepartition s0)
-              /\ In blockBase (getAccessibleMappedBlocks pdbasepartition s0)
-              /\ bentryStartAddr blockBase startaddr s0
-              /\ bentryEndAddr blockBase endaddr s0
-              /\ false = checkChild blockBase s0 (CPaddr (blockBase + sh1offset))
-              /\ lookup blockBase (memory s) beqAddr = Some (BE bentryBase)
-              /\ bentryPFlag blockBase true s
-              /\ bentryAFlag blockBase true s
-              /\ In blockBase (getMappedBlocks pdbasepartition s)
-              /\ bentryStartAddr blockBase startaddr s
-              /\ bentryEndAddr blockBase endaddr s
-              /\ false = checkChild blockBase s (CPaddr (blockBase + sh1offset)))
-        /\ accessibleParentPaddrIsAccessibleIntoChild s
-        /\ (exists lastPart pdentryLast, lastPart = last parentsList pdbasepartition
-              /\ lookup lastPart (memory s) beqAddr = Some (PDT pdentryLast)
-              /\ (parent pdentryLast = nullAddr
-                  \/ (forall block, In block (getMappedBlocks (parent pdentryLast) s)
-                        -> ~ (bentryStartAddr block startaddr s /\ bentryEndAddr block endaddr s))))
-        /\ (forall kernel, completeListOfKernels kernel s = completeListOfKernels kernel s0)
-        /\ isBuiltFromWriteAccessibleRec s0 s statesList parentsList pdbasepartition startaddr endaddr flag}}.
-Proof.
-Admitted.
-
 Lemma deleteSharedBlocksInStructRecAux n m currentPart (kernel:paddr) blockTDParent blockToDelete blockEndAddr
   (currIdx:index) (P: state->Prop):
 {{ fun s => exists pdentryCurr,
@@ -508,7 +239,9 @@ Lemma deleteSharedBlocksInStructRecAux n m currentPart (kernel:paddr) blockTDPar
               /\ (forall kernBis idx, In kernBis (completeListOfKernels kernel s)
                     -> kernBis <> kernel -> idx <= kernelStructureEntriesNb - 1
                     -> lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s) beqAddr
-                        = lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s0) beqAddr)))
+                        = lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s0) beqAddr))
+        /\ (forall block, In block (filterOptionPaddr (getKSEntries currentPart s))
+            -> sh1entryPDchild (CPaddr (block + sh1offset)) blockToDelete s0 -> bentryPFlag block true s))
     /\ n > currIdx
     /\ currIdx < kernelStructureEntriesNb
     /\ isKS kernel s
@@ -730,6 +463,8 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
       /\ (forall child addr, In child (getChildren currentPart s0)
             -> In addr (getAllPaddrAux [blockTDParent] s0)
             -> ~In addr (getUsedPaddr child s0))
+      /\ (forall block, In block (filterOptionPaddr (getKSEntries currentPart s0))
+          -> sh1entryPDchild (CPaddr (block + sh1offset)) blockToDelete sInit -> bentryPFlag block true s0)
       /\ (exists kernList, isListOfKernels kernList currentPart s0
             /\ ((kernList = [] /\ kernel = structure pdentryCurr)
                 \/ (kernList <> []
@@ -878,6 +613,8 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
           /\ (forall child addr, In child (getChildren currentPart s0)
                 -> In addr (getAllPaddrAux [blockTDParent] s0)
                 -> ~In addr (getUsedPaddr child s0))
+          /\ (forall block, In block (filterOptionPaddr (getKSEntries currentPart s0))
+              -> sh1entryPDchild (CPaddr (block + sh1offset)) blockToDelete sInit -> bentryPFlag block true s0)
           /\ (exists kernList, isListOfKernels kernList currentPart s0
               /\ ((kernList = [] /\ kernel = structure pdentryCurr)
                   \/ (kernList <> []
@@ -939,8 +676,8 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
       (HP & Hpropss0 & Hs1 & HnewB & HlookupCurrBs0 & Hsh1CB & HkernCIsKSs0 & HkernCIsConfigs0 & HstartCBs0 & HendCBs0
       & HPDchildCBs0 & HPDchildCBs1 & HlookupBTDs0 & HBTDPMappedCurrs0 & HPDflagBTDPs0 & HstartBTDPs0 & HBTDIsParts0 &
       HblocksInCurr & HcurrIsPart & HlookupCurr & Hcurr & HpropsAddrToRemove & HBTDIsUniqueChild & HBTDNotChilds0 &
-      HBDTNotElses0 & HPDchildImpls0 & HnewEmptyAddrs & HremainingLookup & HBTDNotUsed & HkernList)]]]]]])] & HcurrEq
-      & HremovedAddrs & HlookupsEq & _)].
+      HBDTNotElses0 & HPDchildImpls0 & HnewEmptyAddrs & HremainingLookup & HBTDNotUsed & HKSEArePress0 &
+      HkernList)]]]]]])] & HcurrEq & HremovedAddrs & HlookupsEq & _)].
 
     assert(HcurrEqss0: currentPartition s = currentPartition s2).
     { rewrite HcurrEq. rewrite Hs2. simpl. rewrite Hs1. reflexivity. }
@@ -6704,6 +6441,29 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
       do 2 (split; trivial). rewrite Hs1. simpl. rewrite IL.beqAddrTrue. rewrite HnewB. reflexivity.
     }
 
+    assert(forall block, In block (filterOptionPaddr (getKSEntries currentPart s))
+        -> sh1entryPDchild (CPaddr (block + sh1offset)) blockToDelete sInit -> bentryPFlag block true s).
+    {
+      intros block HblockIsKSE HPDchild. rewrite HgetKSEqss0 in HblockIsKSE; trivial.
+      specialize(HKSEArePress0 block HblockIsKSE HPDchild). unfold bentryPFlag in *.
+      assert(~In block (getAllPaddrBlock startBlock endBlock)).
+      {
+        intro Hcontra. specialize(HpropsAddrToRemoveCopy block Hcontra).
+        destruct HpropsAddrToRemoveCopy as (_ & Hres & _). specialize(Hres currentPart HcurrIsPart). destruct Hres.
+        congruence.
+      }
+      rewrite HlookupsEq; trivial. rewrite Hs2. simpl.
+      destruct (beqAddr (CPaddr (currBlock+sh1offset)) block) eqn:HbeqSh1Block.
+      {
+        rewrite HlookupSh1Eqs1s0 in *. rewrite <-beqAddrTrue in HbeqSh1Block. rewrite HbeqSh1Block in *.
+        destruct (lookup block (memory s0) beqAddr); try(congruence). destruct v; congruence.
+      }
+      rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; auto. rewrite Hs1. simpl.
+      destruct (beqAddr currBlock block) eqn:HbeqBlocks.
+      - rewrite HnewB. rewrite HlookupCurrBs0 in *. auto.
+      - rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; auto.
+    }
+
     instantiate(1 := fun s => exists pdentryCurr,
       S n > currIdx
       /\ currIdx < kernelStructureEntriesNb
@@ -6779,7 +6539,9 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
               /\ (forall kernBis idx, In kernBis (completeListOfKernels kernel s)
                     -> kernBis <> kernel -> idx <= kernelStructureEntriesNb - 1
                     -> lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s) beqAddr
-                        = lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory sInit) beqAddr))).
+                        = lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory sInit) beqAddr))
+              /\ (forall block, In block (filterOptionPaddr (getKSEntries currentPart s))
+                  -> sh1entryPDchild (CPaddr (block + sh1offset)) blockToDelete sInit -> bentryPFlag block true s)).
 
     assert(isBE currBlock s).
     { unfold isBE. rewrite HlookupCBEqss1. unfold isBE. rewrite Hs1. simpl. rewrite IL.beqAddrTrue. trivial. }
@@ -6802,7 +6564,7 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
       simpl i in *. destruct Hprops as ([pdentryCurr (_ & _ & HkernIsKS & HkernIsConfig & HlookupBTD & HBPMapped &
         HPDflagBP & HstartBP & HendBP & HBTDIsPart & HblocksAreKSE & HcurrIsPart & HcurrIsPDT & Hcurr & HCBMapped &
         HstartCB & HendCB & HAflagCB & HrangeNone & _ & HpropsAddrsToRem & HuniqueParent & HBTDNotChild & HBTDNotElse
-        & HBTDNotUsed & [sInit (HP & Hcons & HPDchildImpl & HremovedAddrs & HremainingLookup & HkernList)])] & _).
+        & HBTDNotUsed & [sInit (HP & Hcons & HPDchildImpl & HremovedAddrs & HremainingLookup & HkernList & _)])] & _).
       exists pdentryCurr. repeat (split; trivial).
       --- intro idx. assert(HgebIdxZero: idx >= 0) by lia. apply HBTDNotChild; assumption.
       --- exists sInit. repeat (split; trivial).
@@ -6830,7 +6592,7 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
         HkernIsConfig & HlookupBTD & HBPMapped & HPDflagBP & HstartBP & HendBP & HBTDIsPart & HblocksAreKSE &
         HcurrIsPart & HcurrIsPDT & Hcurr & HCBMapped & HstartCB & HendCB & HAflagCB & HrangeNone & _ &
         HpropsAddrToRemove & HuniqueParent & HBTDNotChild & HBTDNotElse & HBTDNotUsed & [sInit (HP & Hcons &
-        HPDchildImpl & HaddrsRemoved & HremainingLookup & HkernList)])] & Horigin) & Hzero) & Hpred).
+        HPDchildImpl & HaddrsRemoved & HremainingLookup & HkernList & HKSEArePres)])] & Horigin) & Hzero) & Hpred).
       unfold StateLib.Index.pred in *. destruct (Compare_dec.gt_dec currIdx 0); try(exfalso; congruence).
       injection Hpred as Hpred. subst idxpred. simpl. exists pdentryCurr. intuition.
       +++ exists sInit. repeat (split; trivial).
@@ -6847,8 +6609,8 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
         & HPDflagBP & HstartBP & HendBP & HBTDIsPart & HblocksKS & HcurrIsPart & HlookupCurr & Hcurr & HCBMapped &
         HstartCB & HendCB & HAflagCB & HrangeNone & HltStartEndCB & HpropsAddrToRemove & HuniqueParent & HBTDNotChild
         & HBTDNotElse & HBTDNotUsed & [sInit (HP & Hcons & HPDchildImpl & HaddrsRemoved & HremainingLookup &
-        HkernList)])] & HnextOrigin).
-      exists sInit. instantiate(1:=currentPart). instantiate(2:=blockToDelete). instantiate(2:=blockTDParent).
+        HkernList & HKSEArePres)])] & HnextOrigin).
+      exists sInit. instantiate(1:=blockToDelete). instantiate(1:=currentPart). instantiate(2:=blockTDParent).
       split; only 1: (unfold deletePropsTmp; unfold deleteProps in *; intuition).
       assert(forall parentsList, isParentsList s parentsList currentPart -> length parentsList < N).
       {
@@ -6897,11 +6659,7 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
         destruct v; try(exfalso; congruence). rewrite app_nil_r. rewrite <-HstartCB. rewrite <-HendCB.
         apply IL.getAllPaddrBlockAuxIncl; lia.
       }
-      split; trivial. assert(~isPDT startBlock s).
-      {
-        unfold isPDT. rewrite HrangeNone; auto. apply IL.getAllPaddrBlockAuxIncl; lia.
-      }
-      split; trivial. exists s. exists (parent pdentryCurr). exists []. exists [].
+      do 4 (split; trivial). exists s. exists []. exists [].
       split; only 1: (unfold deletePropsTmp; unfold deleteProps in *; intuition).
       instantiate(1 := fun sInit s => exists pdentryCurr,
         isKS kernel s
@@ -6962,6 +6720,7 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
               -> sh1entryPDchild (CPaddr (CPaddr (kernel + idx) + sh1offset)) blockToDelete sInit
               -> In addr (getAllPaddrAux [CPaddr (kernel + idx)] s)
               -> lookup addr (memory s) beqAddr = None)
+        /\ currIdx < kernelStructureEntriesNb
         /\ (exists kernList, isListOfKernels kernList currentPart s
               /\ (kernList = [] /\ kernel = structure pdentryCurr
                   \/ kernList <> []
@@ -7008,32 +6767,7 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
         rewrite Hlookup. auto.
       }
       repeat (split; trivial).
-      - exists pdentryCurr. split; trivial.
-        assert(Hcons0: exists wrongParts,
-            (forall partition entry,
-              lookup partition (memory s) beqAddr = Some (PDT entry)
-              -> (~In (parent entry) wrongParts
-                  -> partition <> constantRootPartM
-                  -> (exists parentEntry, lookup (parent entry) (memory s) beqAddr = Some (PDT parentEntry))
-                      /\ In (parent entry) (getPartitions multiplexer s))
-                /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
-            /\ (forall oldPart, In oldPart wrongParts
-                -> (forall desc, In desc (getPartitions oldPart s)
-                      -> desc <> blockToDelete
-                      -> ~In desc (getPartitions multiplexer s))
-                  /\ (forall desc, In oldPart (desc::filterOptionPaddr (completeParentsList desc s))
-                     -> desc <> blockToDelete
-                     -> exists block, In desc (getAllPaddrAux [block] s)
-                        /\ In block (getMappedBlocks currentPart s)
-                        /\ sh1entryPDchild (CPaddr (block+sh1offset)) blockToDelete sInit))
-            /\ (forall part, ~In part wrongParts -> isPDT part s -> In part (getPartitions multiplexer s)))
-          by (unfold deleteProps in *; intuition).
-        destruct Hcons0 as [wrongParts (HparentOfPart & Hwrong & _)].
-        specialize(HparentOfPart currentPart pdentryCurr HlookupCurr).
-        destruct HparentOfPart as (HparentIsPart & HparentOfRoot & _).
-        destruct (beqAddr currentPart constantRootPartM) eqn:HbeqCurrRoot.
-        + rewrite <-beqAddrTrue in HbeqCurrRoot. right. auto.
-        + rewrite <-beqAddrFalse in *. left. auto.
+      - exists pdentryCurr. assumption.
       - exists currBlock. exists bentryCB. exists bentryCB. intuition.
       - exists currBlock. exists bentryCB. intuition.
       - exists currBlock. exists bentryCB. intuition.
@@ -7045,8 +6779,8 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
         (HkernIsKSs0 & HkernIsConfigs0 & Hcurrs0 & HcurrIsParts0 & HlookupCurrs0B & HBTDIsParts0 & HlookupBTDs0 &
         HBPMappeds0 & HstartBPs0 & HendBPs0 & HPDflagBPs0 & HCBMappeds0 & HstartCBs0 & HendCBs0 & HAflagCBs0 &
         HuniqueParent & HblocksAreKS & HrangeNone & HBTDNotChild & HBTDNotElse & HnextOrigin & HBTDNotUsed &
-        HpropsAddrToRemove & HPinit & HPDchildImpl & HremainingLookup & HaddrsRemoved & HkernList)] & HparentsList &
-        HlastS & HlookupCurrs0 & HlookupCurr & HcurrIsPart & Hbase & Haccess & HlastPart & HcompKLEq &
+        HpropsAddrToRemove & HPinit & HPDchildImpl & HremainingLookup & HaddrsRemoved & HltIdxStructNb & HkernList)] &
+        HparentsList & HlastS & HlookupCurrs0 & HlookupCurr & HcurrIsPart & Hbase & Haccess & HlastPart & HcompKLEq &
         HisBuilt)]]]])].
       assert(HcurrIsPDTs0: isPDT currentPart s0).
       { unfold isPDT. rewrite HlookupCurrs0. trivial. }
@@ -7093,29 +6827,153 @@ intro currPDChild. destruct (beqAddr currPDChild blockToDelete) eqn:HbeqChildBTD
       assert(HCBs: bentryStartAddr currBlock startBlock s /\ bentryEndAddr currBlock endBlock s
         /\ bentryAFlag currBlock true s).
       {
-        unfold bentryStartAddr in *. unfold bentryEndAddr in *. unfold bentryAFlag in *.
+        unfold bentryStartAddr in *. unfold bentryEndAddr in *.
         destruct (lookup currBlock (memory s0) beqAddr) eqn:HlookupCB; try(exfalso; congruence).
         destruct v; try(exfalso; congruence).
         pose proof (stableBEFieldsIsBuilt statesList s0 parentsList currentPart startBlock endBlock true s
           currBlock b HlookupCB HisBuilt) as HlookupCBs.
-        (*pb for accessibility, use stableAFlagIsBuilt*)
-        destruct HlookupCBs as [bentry (HlookupCBs & _ & _ & _ & _ & _ & HrangeEq)]. rewrite HlookupCBs.
-        rewrite HrangeEq. auto.
+        destruct HlookupCBs as [bentry (HlookupCBs & _ & _ & _ & _ & _ & HrangeEq)]. do 2 (rewrite HlookupCBs at 1).
+        rewrite HrangeEq. do 2 (split; trivial). revert HisBuilt. apply stableAFlagIsBuilt; assumption.
       }
-      destruct HBPs as (HstartBP & HendBP & HrangeBPEq).
-      (*TODO HERE*)
-      (*probably should go through all InternalLemmasX to remove excess hypotheses, especially PDTIfPDFlag*)
-      (*not sure we need HnextOrigin, abandonning it for now*)
+      destruct HCBs as (HstartCBs & HendCBs & HAflagCBs).
       assert(HgetPartsEq: getPartitions multiplexer s = getPartitions multiplexer s0).
       {
-        revert HisBuilt. apply getPartitionsEqBuiltWithWriteAcc; trivial. (*Nope, needs a partial version*)
+        destruct Hbase as [blockBase [_ [bentryBases0 (HlookupBlockBases0 & HPflagBases0 & HAflagBases0 &
+          HblockBaseMappeds0 & _ & HstartBases0 & HendBases0 & _)]]].
+        revert HisBuilt. apply getPartitionsEqBuiltWithWriteAccPartial with currentPart blockToDelete sInit blockBase
+          bentryBases0; trivial; unfold deletePropsTmp in *; intuition.
       }
-      instantiate(1 := fun s => ).
+      assert(deleteProps sInit s currentPart blockTDParent blockToDelete).
+      { unfold deleteProps. unfold deletePropsTmp in *. intuition. }
+      assert(forall sh1entryaddr child, child <> nullAddr -> sh1entryPDchild sh1entryaddr child s
+        -> sh1entryPDchild sh1entryaddr child sInit).
+      {
+        intros sh1entryaddr child HbeqChildNull HPDchild. apply HPDchildImpl; trivial. unfold sh1entryPDchild in *.
+        assert(HlookupEq: lookup sh1entryaddr (memory s) beqAddr = lookup sh1entryaddr (memory s0) beqAddr).
+        {
+          revert HisBuilt. apply lookupSHEEqWriteAccessRev; trivial. unfold isSHE.
+          destruct (lookup sh1entryaddr (memory s) beqAddr); try(congruence). destruct v; try(congruence). trivial.
+        }
+        rewrite HlookupEq in *. assumption.
+      }
+      assert(forall idx, idx < currIdx
+        -> lookup (CPaddr (CPaddr (kernel+idx)+sh1offset)) (memory s) beqAddr
+            = lookup (CPaddr (CPaddr (kernel+idx)+sh1offset)) (memory sInit) beqAddr).
+      {
+        intros. rewrite <-HremainingLookup; trivial.
+        assert(HblockIsBE: BlocksRangeFromKernelStartIsBE s0) by (unfold deletePropsTmp in *; intuition).
+        assert(HidxEq: idx = CIndex idx).
+        {
+          unfold CIndex. pose proof maxIdxBiggerThanNbOfKernels. destruct (Compare_dec.le_dec idx maxIdx); try(lia).
+          reflexivity.
+        }
+        assert(HltIdxBStructNb: CIndex idx < kernelStructureEntriesNb).
+        { rewrite <-HidxEq. lia. }
+        specialize(HblockIsBE kernel (CIndex idx) HkernIsKSs0 HltIdxBStructNb). rewrite <-HidxEq in HblockIsBE.
+        assert(Hsh1IsSHE: wellFormedFstShadowIfBlockEntry s0) by (unfold deletePropsTmp in *; intuition).
+        specialize(Hsh1IsSHE (CPaddr (kernel+idx)) HblockIsBE). revert HisBuilt.
+        apply lookupSHEEqWriteAccess; assumption.
+      }
+      assert(exists kernList, isListOfKernels kernList currentPart s
+        /\ ((kernList = [] /\ kernel = structure pdentryCurr)
+            \/ (kernList <> []
+                /\ nextKSentry (CPaddr (last kernList (structure pdentryCurr)+nextoffset)) kernel s))
+        /\ m > maxNbPrepare - length kernList
+        /\ (forall kernBis idx, In kernBis kernList -> kernBis <> kernel -> idx < kernelStructureEntriesNb
+              -> ~sh1entryPDchild (CPaddr (CPaddr (kernBis+idx)+sh1offset)) blockToDelete s)
+        /\ (forall kernBis idx addr,
+              In kernBis kernList -> kernBis <> kernel -> idx < kernelStructureEntriesNb
+              -> sh1entryPDchild (CPaddr (CPaddr (kernBis + idx) + sh1offset)) blockToDelete s0
+              -> In addr (getAllPaddrAux [CPaddr (kernBis + idx)] s)
+              -> lookup addr (memory s) beqAddr = None)
+        /\ (forall kernBis idx, In kernBis (completeListOfKernels kernel s)
+              -> kernBis <> kernel -> idx <= kernelStructureEntriesNb - 1
+              -> lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s) beqAddr
+                  = lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s0) beqAddr)).
+      {
+        destruct HkernList as [kernList (HkernList & HpropsOr & HgtMMax & HBTDNotChilds0 & HlookupPrevAddrss0 &
+          HlookupEqNextAddrss0sInit)]. exists kernList. isListOfKernels isBuiltFromWriteAccessibleRec (*TODO HERE*)
+      }
+      instantiate(1 := fun s => exists pdentryCurr,
+        (exists s0, P s0 /\ deleteProps s0 s currentPart blockTDParent blockToDelete
+            /\ (forall sh1entryaddr child, child <> nullAddr -> sh1entryPDchild sh1entryaddr child s
+                  -> sh1entryPDchild sh1entryaddr child s0)
+            /\ (forall idx, idx < currIdx
+                  -> lookup (CPaddr (CPaddr (kernel+idx)+sh1offset)) (memory s) beqAddr
+                      = lookup (CPaddr (CPaddr (kernel+idx)+sh1offset)) (memory s0) beqAddr)
+            /\ (forall idx addr, idx > currIdx -> idx < kernelStructureEntriesNb
+                  -> sh1entryPDchild (CPaddr (CPaddr (kernel+idx)+sh1offset)) blockToDelete s0
+                  -> In addr (getAllPaddrAux [CPaddr (kernel+idx)] s)
+                  -> lookup addr (memory s) beqAddr = None)
+            /\ (exists kernList, isListOfKernels kernList currentPart s
+                  /\ ((kernList = [] /\ kernel = structure pdentryCurr)
+                      \/ (kernList <> []
+                          /\ nextKSentry (CPaddr (last kernList (structure pdentryCurr)+nextoffset)) kernel s))
+                  /\ m > maxNbPrepare - length kernList
+                  /\ (forall kernBis idx, In kernBis kernList -> kernBis <> kernel -> idx < kernelStructureEntriesNb
+                        -> ~sh1entryPDchild (CPaddr (CPaddr (kernBis+idx)+sh1offset)) blockToDelete s)
+                  /\ (forall kernBis idx addr,
+                        In kernBis kernList -> kernBis <> kernel -> idx < kernelStructureEntriesNb
+                        -> sh1entryPDchild (CPaddr (CPaddr (kernBis + idx) + sh1offset)) blockToDelete s0
+                        -> In addr (getAllPaddrAux [CPaddr (kernBis + idx)] s)
+                        -> lookup addr (memory s) beqAddr = None)
+                  /\ (forall kernBis idx, In kernBis (completeListOfKernels kernel s)
+                        -> kernBis <> kernel -> idx <= kernelStructureEntriesNb - 1
+                        -> lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s) beqAddr
+                            = lookup (CPaddr (CPaddr (kernBis + idx) + sh1offset)) (memory s0) beqAddr)) (*TODO*)
+            /\ (forall block, In block (filterOptionPaddr (getKSEntries currentPart s))
+                -> sh1entryPDchild (CPaddr (block + sh1offset)) blockToDelete s0 -> bentryPFlag block true s))
+        /\ n > currIdx
+        /\ currIdx < kernelStructureEntriesNb
+        /\ isKS kernel s
+        /\ In kernel (completeListOfKernels (structure pdentryCurr) s)
+        /\ lookup blockToDelete (memory s) beqAddr = None
+        /\ In blockTDParent (getMappedBlocks currentPart s)
+        /\ sh1entryPDflag (CPaddr (blockTDParent+sh1offset)) true s
+        /\ bentryStartAddr blockTDParent blockToDelete s
+        /\ bentryEndAddr blockTDParent blockEndAddr s
+        /\ In blockToDelete (getPartitions multiplexer s)
+        /\ (forall blockIdx, blockIdx < kernelStructureEntriesNb
+              -> In (CPaddr (kernel+blockIdx)) (filterOptionPaddr (getKSEntries currentPart s)))
+        /\ In currentPart (getPartitions multiplexer s)
+        /\ lookup currentPart (memory s) beqAddr = Some (PDT pdentryCurr)
+        /\ (forall block startBlock endBlock, In block (getMappedBlocks currentPart s)
+              -> sh1entryPDchild (CPaddr (block+sh1offset)) blockToDelete s
+              -> bentryStartAddr block startBlock s
+              -> bentryEndAddr block endBlock s
+              -> (forall addr, In addr (getAllPaddrBlock startBlock endBlock)
+                  -> ~In addr (getPartitions multiplexer s)
+                      /\ (forall part, In part (getPartitions multiplexer s)
+                          -> ~In addr (filterOptionPaddr (getKSEntries part s))
+                              /\ ~In addr (getConfigPaddr part s))
+                      /\ (forall child, In child (getChildren currentPart s)
+                          -> ~In addr (getMappedPaddr child s))
+                      /\ (isBE addr s -> addr + scoffset < endBlock)
+                      /\ (isKS addr s -> addr + nextoffset < endBlock)
+                      /\ (forall blockB, isBE blockB s -> addr = CPaddr (blockB+sh1offset)
+                            -> In blockB (getAllPaddrBlock startBlock endBlock))
+                      /\ (forall blockB, isBE blockB s -> addr = CPaddr (blockB+scoffset)
+                            -> In blockB (getAllPaddrBlock startBlock endBlock))
+                      /\ addr <> nullAddr))
+        /\ (forall part, In part (getPartitions multiplexer s) -> In blockToDelete (getChildren part s)
+              -> part = currentPart)
+        /\ (forall idx, idx > currIdx -> idx < kernelStructureEntriesNb
+              -> ~sh1entryPDchild (CPaddr (CPaddr (kernel+idx)+sh1offset)) blockToDelete s)
+        /\ (forall part block child, part <> currentPart -> In part (getPartitions multiplexer s)
+              -> In block (getMappedBlocks part s)
+              -> sh1entryPDchild (CPaddr (block+sh1offset)) child s
+              -> child <> blockToDelete)
+        /\ currentPart = currentPartition s
+        /\ (forall child addr, In child (getChildren currentPart s)
+              -> In addr (getAllPaddrAux [blockTDParent] s)
+              -> ~In addr (getUsedPaddr child s))).
     }
+    (*not sure we need HnextOrigin, abandonning it for now*)
     intro zero. destruct (indexEq currIdx zero) eqn:HbeqIdxZero.
     * eapply weaken. apply WP.ret. intros s Hprops. simpl. apply beqIdxTrue in HbeqIdxZero.
-      
-    * 
+      admit.
+    * admit.
+    admit.
 - eapply bindRev.
   { (** MALInternal.Index.zero **)
     eapply weaken. apply Index.zero. intros s Hprops. apply Hprops.
