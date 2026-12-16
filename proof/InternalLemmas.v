@@ -16409,9 +16409,7 @@ Qed.
 
 Lemma getPartitionsAuxEqPDT partition addr' newEntry pdentry0 s0 n:
 lookup addr' (memory s0) beqAddr = Some (PDT pdentry0) ->
-structure newEntry = structure pdentry0 ->
-noDupPartitionTree s0
--> In partition (getPartitions multiplexer s0)
+structure newEntry = structure pdentry0
 -> getPartitionsAux n partition {|
 currentPartition := currentPartition s0;
 memory := add addr' (PDT newEntry)
@@ -16426,7 +16424,7 @@ induction n.
 - intros.
 	unfold getPartitionsAux in *.
 	intuition.
-- intros partition Hlookupds0 HStructPtnIsKSs0 HnoDupTree HpartIsPart.
+- intros partition Hlookupds0 HStructPtnIsKSs0.
 	unfold getPartitionsAux.
 	fold getPartitionsAux.
 	f_equal.
@@ -16438,11 +16436,6 @@ induction n.
 	rewrite flat_map_concat_map. rewrite flat_map_concat_map.
 	f_equal.
 	clear HChildrenEq.
-  assert(HchildrenAreParts: forall child, In child (getChildren partition s0)
-    -> In child (getPartitions multiplexer s0)).
-  {
-    intros child HchildIsChild. apply childrenPartitionInPartitionList with partition; trivial.
-  }
 	induction (getChildren partition s0).
 	-- intuition.
 	-- simpl in *. f_equal.
@@ -16452,9 +16445,7 @@ Qed.
 
 Lemma getPartitionsEqPDT partition addr' newEntry pdentry0 s0 :
 lookup addr' (memory s0) beqAddr = Some (PDT pdentry0) ->
-(structure newEntry) = (structure pdentry0) ->
-noDupPartitionTree s0
--> In partition (getPartitions multiplexer s0)
+(structure newEntry) = (structure pdentry0)
 -> getPartitions partition {|
 						currentPartition := currentPartition s0;
 						memory := add addr' (PDT newEntry)
@@ -16464,7 +16455,7 @@ Proof.
 set (s' :=   {|
 currentPartition := currentPartition s0;
 memory := _ |}).
-intros Hlookuppds0 HstructKSs0 HnoDupTree HpartIsPart.
+intros Hlookuppds0 HstructKSs0.
 unfold getPartitions.
 assert(HPartitionsEq : (getPartitionsAux (maxAddr + 2) partition s') =
 													(getPartitionsAux (maxAddr + 2) partition s0)).
@@ -16649,9 +16640,7 @@ lookup sh1entryaddr (memory {|
             (memory s0) beqAddr |}) beqAddr = lookup sh1entryaddr (memory s0) beqAddr ->
 (present newEntry) = (present bentry0) ->
 startAddr (blockrange newEntry) = startAddr (blockrange bentry0) ->
-wellFormedFstShadowIfBlockEntry s0 ->
-noDupPartitionTree s0
--> In partition (getPartitions multiplexer s0)
+wellFormedFstShadowIfBlockEntry s0
 -> getPartitionsAux n partition {|
 currentPartition := currentPartition s0;
 memory := add addr' (BE newEntry)
@@ -16678,11 +16667,6 @@ induction n.
 	rewrite flat_map_concat_map. rewrite flat_map_concat_map.
 	f_equal.
 	clear HChildrenEq.
-  assert(HchildrenAreParts: forall child, In child (getChildren partition s0)
-    -> In child (getPartitions multiplexer s0)).
-  {
-    intros child HchildIsChild. apply childrenPartitionInPartitionList with partition; trivial.
-  }
 	induction (getChildren partition s0).
 	-- intuition.
 	-- simpl in *. f_equal.
@@ -16699,9 +16683,7 @@ lookup sh1entryaddr (memory {|
             (memory s0) beqAddr |}) beqAddr = lookup sh1entryaddr (memory s0) beqAddr ->
 (present newEntry) = (present bentry0) ->
 startAddr (blockrange newEntry) = startAddr (blockrange bentry0) ->
-wellFormedFstShadowIfBlockEntry s0 ->
-noDupPartitionTree s0
--> In partition (getPartitions multiplexer s0)
+wellFormedFstShadowIfBlockEntry s0
 -> getPartitions partition {|
 						currentPartition := currentPartition s0;
 						memory := add addr' (BE newEntry)
@@ -16712,7 +16694,7 @@ set (s' :=   {|
 currentPartition := currentPartition s0;
 memory := _ |}).
 intros Hlookupaddr's0 Hsh1addrs0 Hsh1Eq HpresentEq HstartAddrEq
-HwellFormedSh1s0 HnoDupTree HpartIsPart.
+HwellFormedSh1s0.
 unfold getPartitions.
 
 assert(HgetPartitionsAuxEq : (getPartitionsAux (maxAddr + 2) partition s') =
@@ -18362,7 +18344,6 @@ Qed.
 Lemma isParentsListEqBERev partition addr' newEntry bentry0 parentsList s0:
 (exists pdentry, lookup partition (memory s0) beqAddr = Some (PDT pdentry)) ->
 lookup addr' (memory s0) beqAddr = Some (BE bentry0) ->
-parentOfPartitionIsPartition s0 ->
 isParentsList {|
 						    currentPartition := currentPartition s0;
 						    memory := add addr' (BE newEntry) (memory s0) beqAddr
@@ -18373,7 +18354,7 @@ set (s':= {|
             currentPartition := currentPartition s0;
             memory := _
           |}).
-intros HpartIsPDTs0 HaddrIsBEs0 HparentOfPart0. revert HpartIsPDTs0. revert partition.
+intros HpartIsPDTs0 HaddrIsBEs0. revert HpartIsPDTs0. revert partition.
 induction parentsList.
 - (* parentsList = [] *)
   simpl. intros. trivial.
@@ -18391,14 +18372,17 @@ induction parentsList.
   (* addr' <> partition *)
   rewrite <-beqAddrFalse in HbeqAddrPart. rewrite removeDupIdentity in HlookupParts0; intuition.
   destruct HlookupParts0 as [pdentry0 (HlookupParts0 & HpartIsParent)]. subst a.
-  assert(HparentIsPDT: exists parentEntry, lookup (parent pdentry0) (memory s0) beqAddr
-                                            = Some (PDT parentEntry)).
+  assert(HparentIsPDT: (exists parentEntry, lookup (parent pdentry0) (memory s0) beqAddr
+                = Some (PDT parentEntry)) \/ isParentsList s0 parentsList (parent pdentry0)).
   {
-    unfold parentOfPartitionIsPartition in HparentOfPart0.
-    specialize(HparentOfPart0 partition pdentry0 HlookupParts0).
-    destruct HparentOfPart0 as [HparentOfPart HparentOfRoot]. specialize(HparentOfPart HpartNotRoot).
-    intuition.
+    destruct parentsList; simpl in *; auto. left. destruct (beqAddr addr' p0) eqn:HbeqAddrP; try(exfalso; congruence).
+    rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+    destruct (lookup p0 (memory s0) beqAddr); try(exfalso; congruence). destruct v; try(exfalso; congruence).
+    destruct HparentsLists1 as (_ & [pdentry (Hlookup & _)] & _). exists pdentry.
+    destruct (beqAddr addr' (parent pdentry0)) eqn:HbeqAddrParent; try(exfalso; congruence).
+    rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
   }
+  destruct HparentIsPDT as [HparentIsPDT | Hres]; trivial.
   specialize(IHparentsList (parent pdentry0) HparentIsPDT HparentsLists1). assumption.
 Qed.
 
@@ -18543,7 +18527,6 @@ s1 = {|
                 /\ parent newEntry = parent pdentryAddr
                 /\ (partition <> addr -> pdentry1 = pdentry0)
                 /\ (partition = addr -> pdentry1 = newEntry /\ parent newEntry = parent pdentry0)) ->
-parentOfPartitionIsPartition s0 ->
 isParentsList s1 parentsList partition
 -> isParentsList s0 parentsList partition.
 Proof.
@@ -18551,7 +18534,7 @@ revert partition. induction parentsList.
 - (* parentsList = [] *)
   simpl. intros. trivial.
 - (* parentsList = a::l *)
-  simpl. intros partition Hs1 HpartIsPDT HparentIsPart HparentsLists1.
+  simpl. intros partition Hs1 HpartIsPDT HparentsLists1.
   destruct HpartIsPDT as [pdentry [pdentry1 [pdentryAddr (HlookupParts0 & HlookupParts1 & HlookupAddrs0 &
                             HparentsAddrEq & HentriessEq & HparentsEq)]]].
   rewrite Hs1 in HparentsLists1. simpl in HparentsLists1.
@@ -18573,19 +18556,12 @@ revert partition. induction parentsList.
       {
         rewrite HpdentryEq in HlookupParts0. injection HlookupParts0 as Heq. assumption.
       }
-      subst pdentry0. subst a. subst pdentry1. subst addr.
-      assert(parentOfPartitionIsPartition s0) by assumption.
-      unfold parentOfPartitionIsPartition in HparentIsPart.
-      specialize(HparentIsPart partition pdentry HlookupParts0).
-      destruct HparentIsPart as [HparentOfPart _]. specialize(HparentOfPart HpartNotRoot).
-      destruct HparentOfPart as ([parentEntry HparentOfPart] & _). rewrite HparentOfPart.
-      split. assumption.
+      subst pdentry0. subst a. subst pdentry1. subst addr. rewrite HlookupAddrs0. split; trivial.
       split. exists pdentry. split. assumption. reflexivity.
       apply IHparentsList; try(assumption); try(rewrite Hs1); try(assumption).
-      exists parentEntry. exists newEntry. exists pdentryAddr. split. assumption. split. simpl. rewrite beqAddrTrue.
+      exists pdentryAddr. exists newEntry. exists pdentryAddr. split. assumption. split. simpl. rewrite beqAddrTrue.
       reflexivity. split. assumption. split. assumption. split. intro. exfalso. congruence. intro. split. reflexivity.
-      rewrite HparentsAddrEq. rewrite HparentOfPart in HlookupAddrs0. injection HlookupAddrs0 as HpdentriesEq.
-      subst parentEntry. reflexivity.
+      assumption.
   + (* addr <> a *)
     rewrite <-beqAddrFalse in HbeqAddrA. rewrite removeDupIdentity in HparentsLists1; intuition.
     destruct (lookup a (memory s0) beqAddr); try(congruence). destruct v; try(congruence).
@@ -18599,15 +18575,24 @@ revert partition. induction parentsList.
       assumption. rewrite Ha in *.
       assert(Htriv: partition = partition) by intuition. specialize(HparentsEq Htriv).
       destruct HparentsEq as [HnewEntriessEq HparentsEq]. rewrite HparentsEq in *.
-      assert(HparentIsPDT: exists parentEntry, lookup (parent pdentry) (memory s0) beqAddr
-                                                = Some (PDT parentEntry)).
+      assert(HparentIsPDT: (exists parentEntry, lookup (parent pdentry) (memory s0) beqAddr
+                  = Some (PDT parentEntry)) \/ isParentsList s0 parentsList (parent pdentry)).
       {
-        unfold parentOfPartitionIsPartition in HparentIsPart.
-        specialize(HparentIsPart partition pdentry HlookupParts0).
-        destruct HparentIsPart as [HparentOfPart HparentOfRoot]. specialize(HparentOfPart HpartNotRoot).
-        intuition.
+        destruct parentsList; simpl in *; auto. left. destruct (beqAddr partition p0) eqn:HbeqPartP.
+        - destruct HparentsLists1 as (_ & [parentEntry (Hlookup & _)] & _).
+          destruct (beqAddr partition (parent pdentry)) eqn:HbeqPartParent.
+          + (*false but easier to prove*) rewrite <-DTL.beqAddrTrue in HbeqPartParent. rewrite <-HbeqPartParent.
+            exists pdentry. assumption.
+          + exists parentEntry. rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+        - rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+          destruct (lookup p0 (memory s0) beqAddr); try(exfalso; congruence). destruct v; try(exfalso; congruence).
+          destruct HparentsLists1 as (_ & [parentEntry (Hlookup & _)] & _).
+          destruct (beqAddr partition (parent pdentry)) eqn:HbeqPartParent.
+          + (*false but easier to prove*) rewrite <-DTL.beqAddrTrue in HbeqPartParent. rewrite <-HbeqPartParent.
+            exists pdentry. assumption.
+          + exists parentEntry. rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
       }
-      destruct HparentIsPDT as [parentEntry HlookupParents0].
+      destruct HparentIsPDT as [[parentEntry HlookupParents0] | Hres]; trivial.
       assert(HlookupParents1: lookup (parent pdentry) (memory s1) beqAddr = Some (PDT parentEntry)).
       {
         rewrite Hs1. simpl.
@@ -18627,22 +18612,29 @@ revert partition. induction parentsList.
         assumption. split. assumption. split. intro. reflexivity. intro. exfalso; congruence.
       }
       rewrite <-Hs1 in HparentsLists1.
-      specialize(IHparentsList (parent pdentry) Hs1 HparentIsPDT HparentIsPart HparentsLists1). assumption.
+      specialize(IHparentsList (parent pdentry) Hs1 HparentIsPDT HparentsLists1). assumption.
     * (* addr <> partition *)
       destruct HparentsLists1 as [HpartNotRoot ((pdentry0 & (HpdentryEq & Ha)) & HparentsLists1)].
       rewrite <-beqAddrFalse in HbeqAddrPart.
       rewrite removeDupIdentity in HpdentryEq; try(intuition; congruence).
       rewrite HlookupParts0 in HpdentryEq. injection HpdentryEq as Hentry. subst pdentry0. split. assumption.
       split. exists pdentry. split. assumption. assumption. subst a.
-      assert(HparentIsPDT: exists parentEntry, lookup (parent pdentry) (memory s0) beqAddr
-                                                = Some (PDT parentEntry)).
+      assert(HparentIsPDT: (exists parentEntry, lookup (parent pdentry) (memory s0) beqAddr
+                  = Some (PDT parentEntry)) \/ isParentsList s0 parentsList (parent pdentry)).
       {
-        unfold parentOfPartitionIsPartition in HparentIsPart.
-        specialize(HparentIsPart partition pdentry HlookupParts0).
-        destruct HparentIsPart as [HparentOfPart HparentOfRoot]. specialize(HparentOfPart HpartNotRoot).
-        intuition.
+        destruct parentsList; simpl in *; auto. left. destruct (beqAddr addr p0) eqn:HbeqPartP.
+        - destruct HparentsLists1 as (_ & [parentEntry (Hlookup & _)] & _).
+          destruct (beqAddr addr (parent pdentry)) eqn:HbeqPartParent.
+          + rewrite <-DTL.beqAddrTrue in HbeqPartParent. rewrite <-HbeqPartParent. exists pdentryAddr. assumption.
+          + exists parentEntry. rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+        - rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+          destruct (lookup p0 (memory s0) beqAddr); try(exfalso; congruence). destruct v; try(exfalso; congruence).
+          destruct HparentsLists1 as (_ & [parentEntry (Hlookup & _)] & _).
+          destruct (beqAddr addr (parent pdentry)) eqn:HbeqPartParent.
+          + rewrite <-DTL.beqAddrTrue in HbeqPartParent. rewrite <-HbeqPartParent. exists pdentryAddr. assumption.
+          + exists parentEntry. rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
       }
-      destruct HparentIsPDT as [parentEntry HlookupParents0].
+      destruct HparentIsPDT as [[parentEntry HlookupParents0] | Hres]; trivial.
       assert(HlookupParents1: lookup (parent pdentry) (memory s1) beqAddr = Some (PDT parentEntry)).
       {
         rewrite Hs1. simpl.
@@ -18703,13 +18695,12 @@ intros HpartTree HparentOfPart. revert pdbasepartition. induction parentsList.
 Qed.
 
 Lemma parentsListCons pdbasepartition parentsList1 lastPart parentsList2 s:
-parentOfPartitionIsPartition s
--> isParentsList s parentsList2 lastPart
+isParentsList s parentsList2 lastPart
 -> isParentsList s parentsList1 pdbasepartition
 -> lastPart = last parentsList1 pdbasepartition
 -> isParentsList s (parentsList1++parentsList2) pdbasepartition.
 Proof.
-intros HparentOfPart HparentsList2. revert pdbasepartition. induction parentsList1.
+intros HparentsList2. revert pdbasepartition. induction parentsList1.
 - simpl. intros pdbasepartition HparentsList1 HlastPartIsLast. subst lastPart. assumption.
 - intros pdbasepartition HparentsList1 HlastPartIsLast. simpl. simpl in HparentsList1.
   destruct (lookup a (memory s) beqAddr); try(congruence). destruct v; try(congruence).

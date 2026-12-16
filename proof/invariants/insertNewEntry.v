@@ -826,8 +826,7 @@ NoDup (filterOptionPaddr (optionfreeslotslist)) /\
         assert(HentryIsParts: In entryaddr (getPartitions multiplexer s)).
         {
           rewrite getPartitionsEqPDT with (pdentry0:=x) in HentryIsPart; trivial;
-            only 1-2: unfold consistency in *; unfold consistency1 in *; intuition. unfold getPartitions.
-          replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+            unfold consistency in *; unfold consistency1 in *; intuition.
         }
        specialize(Hcons0 entryaddr entry HentryIsParts HlookupEntryaddrs' HstructNotNull). unfold isKS in *. simpl.
        destruct (beqAddr pdinsertion (structure entry)) eqn:HbeqPdInsStruct.
@@ -988,14 +987,7 @@ NoDup (filterOptionPaddr (optionfreeslotslist)) /\
 						 by (unfold consistency in * ; unfold consistency1 in * ; intuition).
 					 unfold multiplexerIsPDT in * ; assumption.
 			 ++ unfold isPDT ; rewrite H0 ; trivial.
-		 + eapply getPartitionsEqPDT with x; intuition.
-			 ++ { (*PDTIfPDFlag *)
-					 unfold consistency in * ; unfold consistency1 in * ; intuition.
-					 }
-			 ++ { (*noDupPartitionTree *)
-					 unfold consistency in * ; unfold consistency1 in * ; intuition.
-					 }
-			 ++ unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+		 + eapply getPartitionsEqPDT with x; unfold consistency in * ; unfold consistency1 in * ; intuition.
 		 + eapply getChildrenEqPDT with x ; intuition.
 		 + eapply getConfigBlocksEqPDT with x ; intuition.
 			 unfold isPDT. rewrite H0. trivial.
@@ -1014,13 +1006,7 @@ NoDup (filterOptionPaddr (optionfreeslotslist)) /\
 		 + set (pdentry0 :=   {|
 	  structure := _ |}).
 			 eapply NotInPartEqPDT_WO_getPartitions with pdinsertion pdentry0 x ; intuition.
-		 + eapply getPartitionsEqPDT with x; intuition.
-			 { (* PDTIfPDFlag *)
-						 unfold consistency in * ; unfold consistency1 in * ; intuition.
-			 }
-			 { (* noDupPartitionTree *)
-						 unfold consistency in * ; unfold consistency1 in * ; intuition.
-			 }
+		 + eapply getPartitionsEqPDT with x; unfold consistency in * ; unfold consistency1 in * ; intuition.
 		 + set (pdentry0 :=   {|
 	  structure := _ |}).
 			 eapply NotInPartEqPDT_WO_getPartitions with pdinsertion pdentry0 x ; intuition.
@@ -1075,7 +1061,6 @@ NoDup (filterOptionPaddr (optionfreeslotslist)) /\
           rewrite removeDupIdentity; try(apply not_eq_sym; assumption). split. assumption. split. assumption.
           split. assumption. split. reflexivity. split. intro. reflexivity. intro. exfalso; congruence.
         }
-        unfold consistency in *; unfold consistency1 in *; intuition.
       + apply isListOfKernelsEqPDT with pdinsertion {|
                                                       structure := structure x;
                                                       firstfreeslot := newFirstFreeSlotAddr;
@@ -1588,7 +1573,6 @@ getFreeSlotsListRec n1 newFirstFreeSlotAddr olds nbleft).
            assert(HgetPartsEq: getPartitions multiplexer s' = getPartitions multiplexer s).
            {
              subst s'. apply getPartitionsEqPDT with x1; trivial.
-             unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
            }
            rewrite HparentsEq in *. split; try(rewrite HgetPartsEq; assumption). subst s'. simpl.
            destruct (beqAddr pdinsertion (parent pdentryPartBis)) eqn:HbeqPdParent.
@@ -1627,7 +1611,6 @@ getFreeSlotsListRec n1 newFirstFreeSlotAddr olds nbleft).
 					 apply eq_sym.
 					 eapply getKSEntriesEqPDT with x1; intuition.
 			 ++ eapply getPartitionsEqPDT with x1; intuition.
-          unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
 			 ++ eapply getChildrenEqPDT with x1; intuition.
 			 ++ eapply getConfigBlocksEqPDT with x1; intuition.
 					 assert(HPDTlookups : lookup pdinsertion (memory s) beqAddr = Some (PDT x1))
@@ -1661,8 +1644,6 @@ getFreeSlotsListRec n1 newFirstFreeSlotAddr olds nbleft).
 						 by intuition.
 					 rewrite <- HEq.
 					 eapply getPartitionsEqPDT with x1 ; intuition.
-           assert(Heq: getPartitions multiplexer s = getPartitions multiplexer x) by assumption.
-           rewrite Heq. assumption.
 			 ++ 	assert(HEq : getChildren partition s = getChildren partition x)
 						 by intuition.
 					 rewrite <- HEq.

@@ -946,7 +946,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         {
           apply isParentsListEqBERev with blockInParentPartitionAddr newBentry bentry; try(subst s'; assumption).
           exists pdentry. assumption.
-          unfold consistency1 in *; intuition.
         }
         specialize(HparentsListLength parentsList2 HparentsLists). assumption.
       }
@@ -960,7 +959,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 try(unfold CBlockEntry;
                     destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia); simpl;
                     reflexivity).
-          unfold isPDT. rewrite HlookupParent. trivial.
         }
         rewrite HgetMappedPaddrEq. assumption.
       }
@@ -1545,7 +1543,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           assert(isParentsList s0 (parentsList++[pdparent]) pdbasepartition).
           {
             apply parentsListCons with partition; try(assumption).
-            unfold consistency1 in *. intuition.
             simpl. rewrite <-HlookupParentEq. rewrite HlookupParent. split. assumption. split; trivial.
             rewrite Hparent. apply stablePDTParentIsBuiltRev with statesList parentsList pdbasepartition
                   startaddr endaddr flag s; assumption.
@@ -4009,11 +4006,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          assert(HgetPaddrEq: getMappedPaddr child s1 = getMappedPaddr child s0).
          {
            rewrite Hs1. apply getMappedPaddrEqBEPresentNoChangeStartNoChangeEndNoChangeEquivalence with bentry;
-              try(assumption).
-           - apply childrenArePDT with part; try(assumption). unfold consistency1 in *; intuition.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
+              try(assumption); rewrite <-HnewB; rewrite HnewBentry; simpl; reflexivity.
          }
          rewrite HgetPaddrEq. assumption.
          (* END noChildImpliesAddressesNotShared *)
@@ -4228,9 +4221,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
 
              assert(HgetPartitionsEq: getPartitions multiplexer s = getPartitions multiplexer s1).
              {
-               rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial; only 1-2:
-                (unfold consistency1 in *; intuition).
-               unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+               rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial.
              }
 
              assert(FirstFreeSlotPointerIsBEAndFreeSlot s).
@@ -5502,8 +5493,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           assert(HgetPartEqs: getPartitions multiplexer s = getPartitions multiplexer s1).
           {
             destruct HpropsOr as [Hss1Eq | Hs]; subst s; trivial.
-            apply getPartitionsEqPDT with pdentryParent; trivial; only 1-2: (unfold consistency1 in *; intuition).
-            unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+            apply getPartitionsEqPDT with pdentryParent; trivial.
           }
           assert(HgetChildrenEq: forall part, getChildren part s = getChildren part s1).
           {
@@ -6732,7 +6722,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
       {
         assert(HisParentsListNext: isParentsList s0 (parentsList++[pdParent]) pdbasepartition).
         {
-          apply parentsListCons with partition; try(assumption). unfold consistency1 in *; intuition.
+          apply parentsListCons with partition; try(assumption).
           simpl. rewrite HgetPartsEq in HparentIsPart.
           assert(HparentIsPDTs0: isPDT pdParent s0).
           { apply partitionsArePDT; try(assumption); unfold consistency1 in *; intuition. }
@@ -7136,7 +7126,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         {
           apply isParentsListEqBERev with blockInParentPartitionAddr newBentry bentry; try(subst s'; assumption).
           exists pdentry. assumption.
-          unfold consistency1 in *; intuition.
         }
         specialize(HparentsListLength parentsList2 HparentsLists). assumption.
       }
@@ -7150,7 +7139,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 try(unfold CBlockEntry;
                     destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia); simpl;
                     reflexivity).
-          unfold isPDT. rewrite HlookupParent. trivial.
         }
         rewrite HgetMappedPaddrEq. assumption.
       }
@@ -7690,7 +7678,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
             assert(isParentsList s0 (parentsList++[pdparent]) pdbasepartition).
             {
               apply parentsListCons with partition; try(assumption).
-              unfold consistency in Hconsists0. unfold consistency1 in Hconsists0. intuition.
               simpl. rewrite <-HlookupParentEq. rewrite HlookupParent. split. assumption. split; trivial.
               rewrite Hparent. apply stablePDTParentIsBuiltRev with statesList parentsList pdbasepartition
                     startaddr endaddr flag s; assumption.
@@ -10328,9 +10315,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
 
              assert(HgetPartitionsEq: getPartitions multiplexer s = getPartitions multiplexer s1).
              {
-               rewrite Hs. apply getPartitionsEqPDT with pdentryParent; auto;
-                 only 1-2: (unfold consistency1 in *; intuition).
-               unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+               rewrite Hs. apply getPartitionsEqPDT with pdentryParent; auto.
              }
 
              assert(FirstFreeSlotPointerIsBEAndFreeSlot s).
@@ -11658,9 +11643,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   HblockStart HblockEnd HPFlagBlock Hscentryaddr Horigin Hnext HlookupPart HpartNotEqRoot.
             assert(HgetPartEqs: getPartitions multiplexer s = getPartitions multiplexer s1).
             {
-              rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial;
-                only 1-2: (unfold consistency1 in *; intuition).
-              unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+              rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial.
             }
             rewrite HgetPartEqs in HpartBisIsPart.
             assert(HgetMappedPartEq: getMappedBlocks part s = getMappedBlocks part s1).
@@ -13591,7 +13574,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         {
           apply isParentsListEqBERev with blockInParentPartitionAddr newBentry bentry; try(subst s'; assumption).
           exists pdentry. assumption.
-          unfold consInitStruct in *; intuition.
         }
         specialize(HparentsListLength parentsList2 HparentsLists). assumption.
       }
@@ -13605,7 +13587,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 try(unfold CBlockEntry;
                     destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia); simpl;
                     reflexivity).
-          unfold isPDT. rewrite HlookupParent. trivial.
         }
         rewrite HgetMappedPaddrEq. assumption.
       }
@@ -13999,7 +13980,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           assert(isParentsList s0 (parentsList++[pdparent]) pdbasepartition).
           {
             apply parentsListCons with partition; try(assumption).
-            unfold consistency in Hconsists0. unfold consInitStruct in Hconsists0. intuition.
             simpl. rewrite <-HlookupParentEq. rewrite HlookupParent. split. assumption. split; trivial.
             rewrite Hparent. apply stablePDTParentIsBuiltRev with statesList parentsList pdbasepartition
                   startaddr endaddr false s; assumption.
@@ -16511,11 +16491,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          assert(HgetPaddrEq: getMappedPaddr child s1 = getMappedPaddr child s0).
          {
            rewrite Hs1. apply getMappedPaddrEqBEPresentNoChangeStartNoChangeEndNoChangeEquivalence with bentry;
-              try(assumption).
-           - apply childrenArePDT with part; try(assumption). unfold consInitStruct in *; intuition.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
+              try(assumption); rewrite <-HnewB; rewrite HnewBentry; simpl; reflexivity.
          }
          rewrite HgetPaddrEq. assumption.
          (* END noChildImpliesAddressesNotShared *)
@@ -18119,11 +18095,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   HblockStart HblockEnd HPFlagBlock Hscentryaddr Horigin Hnext HlookupPart HpartNotEqRoot.
             assert(HgetPartEqs: getPartitions multiplexer s = getPartitions multiplexer s1).
             {
-              rewrite Hs. apply getPartitionsEqPDT with pdentryParent; try(assumption).
-              simpl. reflexivity.
-              unfold consInitStruct in *; intuition.
-              unfold consInitStruct in *; intuition.
-              unfold consInitStruct in *; intuition.
+              rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial.
             }
             rewrite HgetPartEqs in HpartBisIsPart.
             assert(HgetMappedPartEq: getMappedBlocks part s = getMappedBlocks part s1).
@@ -20224,7 +20196,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
         {
           apply isParentsListEqBERev with blockInParentPartitionAddr newBentry bentry; try(subst s'; assumption).
           exists pdentry. assumption.
-          unfold consistency1 in *; intuition.
         }
         specialize(HparentsListLength parentsList2 HparentsLists). assumption.
       }
@@ -20238,7 +20209,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                 try(unfold CBlockEntry;
                     destruct (Compare_dec.lt_dec (blockindex bentry) kernelStructureEntriesNb); try(lia); simpl;
                     reflexivity).
-          unfold isPDT. rewrite HlookupParent. trivial.
         }
         rewrite HgetMappedPaddrEq. assumption.
       }
@@ -20680,7 +20650,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
           assert(isParentsList s0 (parentsList++[pdparent]) pdbasepartition).
           {
             apply parentsListCons with partition; try(assumption).
-            unfold consistency in Hconsists0. unfold consistency1 in Hconsists0. intuition.
             simpl. rewrite <-HlookupParentEq. rewrite HlookupParent. split. assumption. split; trivial.
             rewrite Hparent. apply stablePDTParentIsBuiltRev with statesList parentsList pdbasepartition
                   startaddr endaddr false s; assumption.
@@ -21301,11 +21270,6 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          assert(HgetPartEqss1: getPartitions multiplexer s = getPartitions multiplexer s1).
          {
            rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial.
-           - apply PDTIfPDFlagPreservedIsBuilt with s1 s0 pdparent pdentryParent blockInParentPartitionAddr
-               bentry (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU) false; auto;
-               intuition.
-           - unfold noDupPartitionTree. rewrite HgetPartEq. intuition.
-           - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
          }
          rewrite HgetPartEqss1 in *.
          assert(HgetAccMappedEq: getAccessibleMappedPaddr part1 s = getAccessibleMappedPaddr part1 s1).
@@ -23195,11 +23159,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
          assert(HgetPaddrEq: getMappedPaddr child s1 = getMappedPaddr child s0).
          {
            rewrite Hs1. apply getMappedPaddrEqBEPresentNoChangeStartNoChangeEndNoChangeEquivalence with bentry;
-              try(assumption).
-           - apply childrenArePDT with part; try(assumption). unfold consistency1 in *; intuition.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
-           - rewrite <-HnewB. rewrite HnewBentry. simpl. reflexivity.
+              try(assumption); rewrite <-HnewB; rewrite HnewBentry; simpl; reflexivity.
          }
          rewrite HgetPaddrEq. assumption.
          (* END noChildImpliesAddressesNotShared *)
@@ -24807,11 +24767,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                   HblockStart HblockEnd HPFlagBlock Hscentryaddr Horigin Hnext HlookupPart HpartNotEqRoot.
             assert(HgetPartEqs: getPartitions multiplexer s = getPartitions multiplexer s1).
             {
-              rewrite Hs. apply getPartitionsEqPDT with pdentryParent; try(assumption).
-              simpl. reflexivity.
-              unfold consistency1 in *; intuition.
-              unfold consistency1 in *; intuition.
-              unfold consistency1 in *; intuition.
+              rewrite Hs. apply getPartitionsEqPDT with pdentryParent; trivial.
             }
             rewrite HgetPartEqs in HpartBisIsPart.
             assert(HgetMappedPartEq: getMappedBlocks part s = getMappedBlocks part s1).
@@ -25526,8 +25482,7 @@ intros P partition. simpl. destruct (beqAddr partition constantRootPartM) eqn:Hb
                    HaddrMappedChild.
              assert(HgetPartEqs: getPartitions multiplexer s = getPartitions multiplexer s1).
              {
-               rewrite Hs. unfold consistency1 in Hconss1; apply getPartitionsEqPDT with pdentryParent;
-                  intuition; unfold getPartitions; replace (maxAddr+2) with (S (maxAddr+1)); try(lia); simpl; auto.
+               rewrite Hs. unfold consistency1 in Hconss1; apply getPartitionsEqPDT with pdentryParent; intuition.
              }
              assert(HgetChildrenEq: getChildren parent s = getChildren parent s1).
              {

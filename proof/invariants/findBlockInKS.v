@@ -2050,7 +2050,7 @@ revert currentkernelstructure idblock endblock P. induction n.
         {
           destruct Hpart as [part [pdentry (HpartIsPart & HlookupPart & _ & HkernIsConfig)]].
           apply blockInGetKSEntriesAuxIncl with part pdentry currentkernelstructure kernList; try(assumption).
-          unfold consInitStruct in *; intuition. intuition.
+          unfold consInitStruct in *; intuition.
         }
         intuition.
       + assert(HeqLists: forall m, filterOptionPaddr (getKSEntriesAux (S m) currentkernelstructure s)
@@ -2343,5 +2343,970 @@ case_eq kernelstructureisnull.
       destruct (lookup idPD (memory s) beqAddr) eqn:HlookupPart; try(exfalso; congruence).
       destruct v; try(exfalso; congruence). rewrite Hstruct in HbeqNullKern. rewrite beqAddrSym in HbeqNullKern.
       rewrite HbeqNullKern. rewrite <-Hstruct. assumption.*)
+	}
+Qed.
+
+Lemma findExactBlockInKSInStructAuxBis n (currentidx : index)
+																(currentkernelstructure startaddr endaddr : paddr)
+																(P : state -> Prop) :
+{{  fun s : state => P s (* /\ consInitStruct s *) /\ BlocksRangeFromKernelStartIsBE s /\ nullAddrExists s
+										/\ isKS currentkernelstructure s
+										/\ currentidx < kernelStructureEntriesNb
+                    /\ kernelStructureEntriesNb - currentidx < n
+                    /\ (((In startaddr (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntriesInStructAux
+															  (kernelStructureEntriesNb-currentidx) currentkernelstructure s
+                                (CIndex (kernelStructureEntriesNb-1)))) s) s))
+                          \/ exists block blockstart blockend,
+                                bentryStartAddr block blockstart s
+                                /\ bentryEndAddr block blockend s
+                                /\ bentryPFlag block true s
+                                /\ In startaddr (getAllPaddrBlock blockstart blockend)
+                                /\ In block (filterOptionPaddr (getKSEntriesInStructAux (maxIdx+1)
+                                              currentkernelstructure s (CIndex (kernelStructureEntriesNb-1))))
+                                /\ (beqAddr blockstart startaddr && beqAddr blockend endaddr = false))
+                        \/ ~In startaddr (getAllPaddrAux (filterPresent (filterOptionPaddr
+                                          (getKSEntriesInStructAux (maxIdx+1) currentkernelstructure s (CIndex
+                                            (kernelStructureEntriesNb - 1)))) s) s))
+}}
+Internal.findExactBlockInKSInStructAux n currentidx currentkernelstructure startaddr endaddr
+{{fun (blockaddr : paddr) (s : state) => P s (* /\ consInitStruct s *) /\ BlocksRangeFromKernelStartIsBE s
+    /\ nullAddrExists s /\
+		((blockaddr = nullAddr
+          /\ ((exists block blockstart blockend,
+                    bentryStartAddr block blockstart s
+                    /\ bentryEndAddr block blockend s
+                    /\ bentryPFlag block true s
+                    /\ In startaddr (getAllPaddrBlock blockstart blockend)
+                    /\ In block (filterOptionPaddr (getKSEntriesInStructAux (maxIdx+1)
+                                  currentkernelstructure s (CIndex (kernelStructureEntriesNb-1))))
+                    /\ (beqAddr blockstart startaddr && beqAddr blockend endaddr = false))
+              \/ ~In startaddr (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntriesInStructAux
+                                    (maxIdx+1) currentkernelstructure s (CIndex (kernelStructureEntriesNb - 1))))
+                                    s) s)))
+				\/ (exists entry, lookup blockaddr s.(memory) beqAddr = Some (BE entry)
+					/\ bentryPFlag blockaddr true s
+					/\ (exists finalidx, (In blockaddr (filterPresent (filterOptionPaddr (getKSEntriesInStructAux
+                                        (maxIdx+1) currentkernelstructure s finalidx)) s)
+										/\ finalidx < kernelStructureEntriesNb))
+          /\ exists blockstart blockend: paddr,
+                  bentryStartAddr blockaddr blockstart s
+                  /\ bentryEndAddr blockaddr blockend s
+                  /\ In blockaddr (filterPresent (filterOptionPaddr (getKSEntriesInStructAux (maxIdx+1)
+                                currentkernelstructure s (CIndex (kernelStructureEntriesNb-1)))) s)
+                  /\ beqAddr blockstart startaddr = true
+                  /\ beqAddr blockend endaddr = true
+))
+}}.
+Proof.
+(* revert mandatory to generalize the induction hypothesis *)
+revert currentidx currentkernelstructure startaddr endaddr.
+induction n.
+- (* n = 0 *)
+	intros.
+	{	(* MALInternal.getNullAddr *)
+		eapply weaken. unfold MALInternal.getNullAddr.
+		eapply WP.ret. intros. simpl. intuition; lia.
+	}
+- (* n = S n*)
+	intros.
+	eapply bindRev.
+	{ (** getBlockEntryAddrFromKernelStructureStart *)
+		eapply weaken. apply getBlockEntryAddrFromKernelStructureStart.
+		intros. split. apply H. unfold consInitStruct in *.
+		cbn. intuition.
+	}
+	intro entryaddr. (*simpl.*)
+	eapply bindRev.
+	{ (** MAL.readBlockPresentFromBlockEntryAddr *)
+		eapply weaken. apply readBlockPresentFromBlockEntryAddr.
+		intros. simpl. split. apply H. intuition.
+	}
+	intro ispresent.
+	eapply bindRev.
+	{ (** findBlockComp *)
+		eapply weaken. apply findExactBlockComp.
+		intros. simpl. split. apply H. intuition.
+	}
+	intro matchcomp.
+	case_eq (ispresent && matchcomp).
+	+ (* case_eq ispresent && matchcomp = true *)
+		intros.
+		{ (** ret *)
+			eapply weaken. apply ret.
+			intros. cbn -[kernelStructureEntriesNb]. split. intuition. split. intuition. split. intuition. right.
+			assert(HmatchTrue : matchcomp = true).
+			{
+				rewrite andb_true_iff in *. intuition.
+			}
+			rewrite HmatchTrue in *.
+			assert(HBEentryaddr : isBE entryaddr s)
+				by intuition.
+			apply isBELookupEq in HBEentryaddr.
+			destruct HBEentryaddr as [bentry Hlookups].
+			exists bentry. split. assumption.
+			assert(HpresentTrue : ispresent = true).
+		  {
+			  rewrite andb_true_iff in *. intuition.
+		  }
+		  rewrite HpresentTrue in *. split. intuition.
+			split.
+      {
+        exists currentidx.
+		    assert(HmaxIdx : maxIdx + 1 = S maxIdx) by (apply MaxIdxNextEq).
+		    rewrite HmaxIdx. simpl.
+		    unfold Paddr.addPaddrIdx.
+		    simpl in *. rewrite PeanoNat.Nat.add_0_r in *.
+		    unfold CPaddr in *.
+		    destruct (le_dec (currentkernelstructure + currentidx) maxAddr).
+		    +	assert(HpEq : ADT.CPaddr_obligation_1 (currentkernelstructure + currentidx) l =
+									    StateLib.Paddr.addPaddrIdx_obligation_1 currentkernelstructure
+                 currentidx l).
+			    { apply proof_irrelevance. }
+			    rewrite HpEq in *.
+          assert(entryaddr =
+                   {|
+                     p := currentkernelstructure + currentidx;
+                     Hp := StateLib.Paddr.addPaddrIdx_obligation_1 currentkernelstructure currentidx l
+                   |}) by intuition.
+			    subst entryaddr.
+			    rewrite Hlookups in *. split; try(intuition; congruence).
+          set(nextAddr:= {|
+                           p := currentkernelstructure + currentidx;
+                           Hp := StateLib.Paddr.addPaddrIdx_obligation_1 currentkernelstructure currentidx l
+                         |}). fold nextAddr in H0. fold nextAddr in Hlookups.
+          assert(Hpresent: bentryPFlag nextAddr true s) by intuition. unfold bentryPFlag in Hpresent.
+          rewrite Hlookups in Hpresent. apply eq_sym in Hpresent.
+          apply presentIsInFilterPresent with bentry; try(assumption).
+			    destruct (beqIdx currentidx zero) eqn:beqcurrIdxZero.
+			    -- simpl. left. trivial.
+			    -- unfold beqIdx in beqcurrIdxZero. rewrite PeanoNat.Nat.eqb_neq in beqcurrIdxZero.
+             unfold StateLib.Index.pred. unfold zero in beqcurrIdxZero. unfold CIndex in beqcurrIdxZero.
+             destruct (le_dec 0 maxIdx); try(lia). simpl in beqcurrIdxZero.
+             destruct (gt_dec currentidx 0); try(lia). simpl. left. reflexivity.
+        + assert(Hentry: entryaddr =
+                          {| p := 0;
+                             Hp := ADT.CPaddr_obligation_2 (p currentkernelstructure + i currentidx) n0 |})
+            by intuition.
+          assert(Hnull: nullAddrExists s) by (unfold consInitStruct in *; intuition).
+          unfold nullAddrExists in Hnull. unfold isPADDR in Hnull.
+          assert(HeqNull: entryaddr = nullAddr).
+          {
+            rewrite Hentry. unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia).
+            f_equal. apply proof_irrelevance.
+          }
+          rewrite HeqNull in Hlookups. rewrite Hlookups in Hnull. exfalso; congruence.
+      }
+		  destruct H0 as (((Hprops & Hentry & HBE) & HPFlag) & Hblock).
+      destruct Hblock as [blockstart [blockend (Hstart & Hend & Hbounds)]]. exists blockstart. exists blockend.
+      split. assumption. split. assumption. apply andb_prop in Hbounds. split; try(assumption).
+      rewrite MaxIdxNextEq.
+			assert(HentryTmp: In entryaddr (filterOptionPaddr (getKSEntriesInStructAux (S maxIdx)
+                                      currentkernelstructure s currentidx))).
+      {
+        simpl. unfold blkoffset in *. rewrite <-plus_n_O in *. unfold CPaddr in *. unfold Paddr.addPaddrIdx.
+        destruct (le_dec (currentkernelstructure + currentidx) maxAddr).
+        + assert(Hentryaddr: forall Hi, entryaddr = {| p := currentkernelstructure + currentidx;
+                                                       Hp := Hi |}).
+          { rewrite Hentry. intro. f_equal. apply proof_irrelevance. }
+          rewrite <-Hentryaddr. rewrite Hlookups.
+          destruct (indexEq currentidx zero) eqn:HbeqIdxZero; try(simpl; left; reflexivity).
+          unfold indexEq in *. apply PeanoNat.Nat.eqb_neq in HbeqIdxZero. unfold StateLib.Index.pred.
+          unfold zero in HbeqIdxZero. unfold CIndex in HbeqIdxZero. destruct (le_dec 0 maxIdx); try(lia).
+          simpl in HbeqIdxZero. destruct (gt_dec currentidx 0); try(lia). simpl. left; reflexivity.
+        + assert(Hnull: nullAddrExists s) by (unfold consInitStruct in *; intuition).
+          unfold nullAddrExists in Hnull. unfold isPADDR in Hnull.
+          assert(HeqNull: entryaddr = nullAddr).
+          {
+            rewrite Hentry. unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia). f_equal.
+            apply proof_irrelevance.
+          }
+          rewrite HeqNull in *. exfalso. rewrite Hlookups in Hnull. congruence.
+      }
+      assert(kernelStructureEntriesNb < maxIdx - 1) by (apply KSEntriesNbLessThanMaxIdx).
+      assert(present bentry = true).
+      { unfold bentryPFlag in HPFlag. rewrite Hlookups in HPFlag. apply eq_sym in HPFlag. assumption. }
+      apply presentIsInFilterPresent with bentry; try(assumption).
+      apply getKSEntriesInStructAuxInside with (S maxIdx) currentidx; try(assumption); unfold CIndex;
+          destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia); cbn -[kernelStructureEntriesNb];
+          try(lia); unfold consInitStruct in *; intuition.
+		}
+	+ (* case_eq ispresent && matchcomp = false *)
+		intros.
+		eapply bindRev.
+		{ (** getKernelStructureEntriesNb *)
+			eapply weaken. apply getKernelStructureEntriesNb.
+			intros. simpl. apply H0.
+		}
+		intro maxentriesnb.
+		eapply bindRev.
+		{ (** succ *)
+			eapply weaken. apply Index.succ.
+			intros. simpl. split. apply H0.
+      destruct H0 as (((((HPs & HidxIsBE & Hnull & HkernIsKS & HidxIsKern & HcurridxBounded & HpropsOr) & Hentryaddr)
+                      & HPFlag) & Hblock) & HmaxEntries).
+			apply PeanoNat.Nat.lt_le_incl.
+			rewrite KSEntriesNbLessThanMaxIdx in HidxIsKern. lia.
+		}
+		intro nextidx.
+		eapply bindRev.
+		{ (** Index.ltb *)
+			eapply weaken. apply Index.ltb.
+			intros. simpl. apply H0.
+		}
+		intro isnotlastidx.
+		case_eq (isnotlastidx).
+		* (* case_eq isnotlastidx = true *)
+			intros.
+			{ (** induction hypothesis *)
+				fold Internal.findExactBlockInKSInStructAux.
+				eapply weaken. eapply strengthen. eapply IHn.
+				intros s blockOut Hprops. cbn -[kernelStructureEntriesNb] in *.
+        destruct Hprops as (HPs & HidxIsBE & Hnull & HpropsOr). intuition.
+				intros s Hprops. cbn -[kernelStructureEntriesNb].
+        destruct Hprops as (((((((HPs & HidxIsBE & Hnull & HKS & HidxIsKern & HcurridxBounded & HpropsOr)
+                            & Hentry & HBE) & HPFlag) & Hblock) & Hmax) & HnextidxIsSucc) & HnextidxLtMax).
+				unfold StateLib.Index.ltb in HnextidxLtMax.
+				apply eq_sym in HnextidxLtMax.
+				apply PeanoNat.Nat.ltb_lt in HnextidxLtMax. rewrite Hmax in HnextidxLtMax.
+        pose proof KSEntriesNbLessThanMaxIdx as HkernNb.
+				unfold CIndex in HnextidxLtMax. destruct (le_dec kernelStructureEntriesNb maxIdx); try(exfalso; lia).
+				simpl in HnextidxLtMax. split. assumption. split. assumption. split. assumption. split. assumption.
+			  split. assumption. unfold StateLib.Index.succ in HnextidxIsSucc.
+        destruct (lt_dec currentidx maxIdx); try(exfalso; congruence).
+        injection HnextidxIsSucc as HnextIsCurrPlusOne. rewrite <-HnextIsCurrPlusOne.
+        cbn -[kernelStructureEntriesNb]. split. lia.
+        destruct HpropsOr as [HpropsOr | HnotInKernel]; try(right; assumption). left.
+        destruct HpropsOr as [HcallRec | HfoundWrong]; try(right; assumption).
+        destruct (PeanoNat.Nat.ltb (CIndex (kernelStructureEntriesNb - 1))
+                                    (kernelStructureEntriesNb - (currentidx+1))) eqn:HltNbKernNleft.
+        { (* CIndex (kernelStructureEntriesNb - 1) < kernelStructureEntriesNb - (currentidx+1) *)
+          exfalso. apply PeanoNat.Nat.ltb_lt in HltNbKernNleft. unfold CIndex in HltNbKernNleft.
+          destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia).
+          cbn -[kernelStructureEntriesNb] in HltNbKernNleft. lia.
+        }
+        (* CIndex (kernelStructureEntriesNb - 1) >= n *)
+        apply PeanoNat.Nat.ltb_ge in HltNbKernNleft.
+        assert(HsuccRec: (kernelStructureEntriesNb - currentidx)
+                          = S (kernelStructureEntriesNb - (currentidx + 1))) by lia.
+        rewrite HsuccRec in HcallRec.
+        assert(Hrec: filterOptionPaddr (getKSEntriesInStructAux (S (kernelStructureEntriesNb - (currentidx + 1)))
+                                  currentkernelstructure s (CIndex (kernelStructureEntriesNb - 1)))
+                      = filterOptionPaddr (getKSEntriesInStructAux (kernelStructureEntriesNb - (currentidx + 1))
+                                  currentkernelstructure s (CIndex (kernelStructureEntriesNb - 1)) ++
+                              getKSEntriesInStructAux 1 currentkernelstructure s
+                                  (CIndex ((CIndex (kernelStructureEntriesNb - 1))
+                                            - (kernelStructureEntriesNb - (currentidx + 1)))))).
+        {
+          unfold nullAddrExists in Hnull.
+          assert(HeqNull: forall n Hhyp, {| p := 0; Hp := ADT.CPaddr_obligation_2 n Hhyp |} = nullAddr).
+          {
+            intros. unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia). f_equal.
+            apply proof_irrelevance.
+          }
+          apply getKSEntriesInStructAuxRec; try(lia).
+          - assert(HtrivIdx: CIndex (kernelStructureEntriesNb - 1) < kernelStructureEntriesNb).
+            { unfold CIndex. destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia). cbn. lia. }
+            specialize(HidxIsBE currentkernelstructure (CIndex (kernelStructureEntriesNb - 1)) HKS
+                  HtrivIdx). unfold CPaddr in HidxIsBE.
+            destruct (le_dec (currentkernelstructure + CIndex (kernelStructureEntriesNb - 1)) maxAddr);
+                  try(lia). rewrite HeqNull in HidxIsBE. unfold isBE in HidxIsBE.
+            unfold isPADDR in Hnull. destruct (lookup nullAddr (memory s) beqAddr); try(exfalso; congruence).
+            destruct v; exfalso; congruence.
+          - intros idx Hi HidxValid. assert(HvalIdx: i (CIndex idx) = idx).
+            {
+              rewrite <-maxIdxEqualMaxAddr in Hi. unfold CIndex. destruct (le_dec idx maxIdx); try(lia). reflexivity.
+            }
+            assert(HidxValidBis: CIndex idx < kernelStructureEntriesNb).
+            {
+              rewrite HvalIdx. unfold CIndex in HidxValid.
+              destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia).
+              cbn -[kernelStructureEntriesNb] in HidxValid. lia.
+            }
+            specialize(HidxIsBE currentkernelstructure (CIndex idx) HKS HidxValidBis).
+            rewrite HvalIdx in HidxIsBE. unfold CPaddr in HidxIsBE.
+            destruct (le_dec (currentkernelstructure + idx) maxAddr); try(lia).
+            assert(HeqEntry:
+                      {|
+                        p := currentkernelstructure + idx;
+                        Hp := ADT.CPaddr_obligation_1 (currentkernelstructure + idx) l1
+                      |} = {| p := currentkernelstructure + idx; Hp := Hi |}).
+            { f_equal. apply proof_irrelevance. }
+            rewrite HeqEntry in HidxIsBE. assumption.
+        }
+        rewrite Hrec in HcallRec. rewrite filterOptionPaddrSplit in HcallRec.
+        rewrite filterPresentSplit in HcallRec. rewrite getAllPaddrAuxSplit in HcallRec.
+        apply in_app_or in HcallRec. destruct HcallRec as [HcallRec | HstartInFirst]; try(left; assumption).
+        assert(Hsimpl: CIndex (CIndex (kernelStructureEntriesNb - 1) - (kernelStructureEntriesNb -
+                                                                        (currentidx + 1)))
+                      = currentidx).
+        {
+          unfold CIndex. destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia).
+          cbn -[kernelStructureEntriesNb].
+          destruct (le_dec (kernelStructureEntriesNb - 1 - (kernelStructureEntriesNb - (currentidx+1))) maxIdx);
+              try(lia). destruct currentidx. cbn -[kernelStructureEntriesNb].
+          assert(Heq: kernelStructureEntriesNb - 1 - (kernelStructureEntriesNb - (i + 1)) = i).
+          {
+            rewrite PeanoNat.Nat.sub_add_distr. apply PeanoNat.Nat.add_sub_eq_l.
+            assert(i < kernelStructureEntriesNb) by intuition. lia.
+          }
+          assert(Hres: forall Hi1 Hi2, {| i := kernelStructureEntriesNb-1-(kernelStructureEntriesNb-(i+1));
+                                          Hi := Hi1 |}
+                                      = {| i := i; Hi := Hi2 |}).
+          {
+            rewrite Heq. intros. f_equal. apply proof_irrelevance.
+          }
+          apply Hres.
+        }
+        rewrite Hsimpl in HstartInFirst. simpl in HstartInFirst. unfold Paddr.addPaddrIdx in HstartInFirst.
+        unfold CPaddr in Hentry. unfold blkoffset in Hentry. unfold CIndex in Hentry.
+        destruct (le_dec 0 maxIdx); try(lia). simpl in Hentry. rewrite <-plus_n_O in Hentry.
+        assert(currentkernelstructure + currentidx <= maxAddr).
+        {
+          destruct (le_dec (currentkernelstructure + currentidx) maxAddr); try(lia). exfalso.
+          rewrite Hentry in HBE. unfold nullAddrExists in Hnull.
+          assert(HeqNull: forall n Hhyp, {| p := 0; Hp := ADT.CPaddr_obligation_2 n Hhyp |} = nullAddr).
+          {
+            intros. unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia). f_equal.
+            apply proof_irrelevance.
+          }
+          rewrite HeqNull in HBE. unfold isBE in HBE. unfold isPADDR in Hnull.
+          destruct (lookup nullAddr (memory s) beqAddr); try(congruence). destruct v; congruence.
+        }
+        destruct (le_dec (currentkernelstructure + currentidx) maxAddr); try(lia).
+        assert(Hentryaddr: forall Hi, entryaddr = {| p := currentkernelstructure + currentidx;
+                                                     Hp := Hi |}).
+        { rewrite Hentry. intro. f_equal. apply proof_irrelevance. }
+        rewrite <-Hentryaddr in HstartInFirst. unfold isBE in HBE.
+        destruct (lookup entryaddr (memory s) beqAddr); try(exfalso; congruence).
+        destruct v; try(exfalso; congruence).
+        assert(HstartInFirstBis: In startaddr (getAllPaddrAux [entryaddr] s) /\ ispresent = true).
+        {
+          unfold bentryPFlag in HPFlag. destruct (indexEq currentidx zero).
+          - simpl in HstartInFirst.
+            destruct (lookup entryaddr (memory s) beqAddr); try(simpl in HstartInFirst; exfalso; congruence).
+            destruct v; try(simpl in HstartInFirst; exfalso; congruence).
+            destruct (present b0); try(simpl in HstartInFirst; exfalso; congruence). split; assumption.
+          - destruct (StateLib.Index.pred currentidx); try(simpl in HstartInFirst; exfalso; congruence).
+            simpl in HstartInFirst.
+            destruct (lookup entryaddr (memory s) beqAddr); try(simpl in HstartInFirst; exfalso; congruence).
+            destruct v; try(simpl in HstartInFirst; exfalso; congruence).
+            destruct (present b0); try(simpl in HstartInFirst; exfalso; congruence). split; assumption.
+        }
+        destruct HstartInFirstBis as (HstartInFirstBis & HPFlagTrue).
+        simpl in HstartInFirstBis. destruct Hblock as [blockstart [blockend (Hstart & Hend & Hbounds)]].
+        right. exists entryaddr. exists blockstart. exists blockend. unfold bentryStartAddr in *.
+        unfold bentryEndAddr in *. unfold bentryPFlag in *.
+        destruct (lookup entryaddr (memory s) beqAddr); try(exfalso; congruence).
+        destruct v; try(exfalso; congruence). subst blockstart. subst blockend. split. reflexivity. split.
+        reflexivity. split. subst ispresent. apply eq_sym. assumption. split.
+        rewrite app_nil_r in HstartInFirstBis. assumption. apply andb_false_iff in H.
+		    assert(HentryTmp: In entryaddr (filterOptionPaddr (getKSEntriesInStructAux (S maxIdx)
+                                        currentkernelstructure s currentidx))).
+        {
+          simpl. unfold Paddr.addPaddrIdx.
+          destruct (le_dec (currentkernelstructure + currentidx) maxAddr); try(lia).
+          rewrite <-Hentryaddr.
+          assert(HkernEntries: BlocksRangeFromKernelStartIsBE s) by (unfold consInitStruct in *; intuition).
+          specialize(HkernEntries currentkernelstructure currentidx HKS HidxIsKern).
+          unfold CPaddr in HkernEntries.
+          destruct (le_dec (currentkernelstructure + currentidx) maxAddr); try(lia).
+          rewrite <-Hentryaddr in HkernEntries. unfold isBE in HkernEntries.
+          destruct (lookup entryaddr (memory s) beqAddr); try(exfalso; congruence).
+          destruct v; try(exfalso; congruence).
+          destruct (indexEq currentidx zero) eqn:HbeqIdxZero; try(simpl; left; reflexivity).
+          unfold indexEq in *. apply PeanoNat.Nat.eqb_neq in HbeqIdxZero. unfold StateLib.Index.pred.
+          unfold zero in HbeqIdxZero. unfold CIndex in HbeqIdxZero. destruct (le_dec 0 maxIdx); try(lia).
+          simpl in HbeqIdxZero. destruct (gt_dec currentidx 0); try(lia). simpl. left; reflexivity.
+        }
+        split. apply getKSEntriesInStructAuxInside with (S maxIdx) currentidx; try(assumption); unfold CIndex;
+            destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia); cbn -[kernelStructureEntriesNb];
+            try(lia); unfold consInitStruct in *; intuition.
+        destruct H as [HnotPres | HnotBounds].
+        - exfalso; congruence.
+        - subst matchcomp. assumption.
+			}
+		* (* case_eq isnotlastidx = false *)
+			intros.
+			{ (** ret *)
+				eapply weaken. apply ret.
+				intros s Hprops. simpl. destruct Hprops as (((((((HPs & HidxIsBE & Hnull & HKS & HidxIsKern & HcurridxBounded
+            & HpropsOr) & Hentry & HBE) & HPFlag) & Hblock) & Hmax) & HnextidxIsSucc) & HnextidxLtMax).
+        split. assumption. split. assumption. split. assumption. left. split. reflexivity.
+        destruct HpropsOr as [HpropsOr | HnotInKernel]; try(right; assumption). left.
+        destruct HpropsOr as [HinLeftEntries | HexistsWrongBlock]; try(assumption).
+        unfold StateLib.Index.ltb in HnextidxLtMax. apply eq_sym in HnextidxLtMax.
+        apply PeanoNat.Nat.ltb_ge in HnextidxLtMax. unfold CIndex in Hmax.
+        assert(kernelStructureEntriesNb < maxIdx - 1) by (apply KSEntriesNbLessThanMaxIdx).
+        destruct (le_dec kernelStructureEntriesNb maxIdx); try(lia). subst maxentriesnb.
+        unfold StateLib.Index.succ in HnextidxIsSucc.
+        destruct (lt_dec currentidx maxIdx); try(exfalso; congruence). injection HnextidxIsSucc as Hnextidx.
+        rewrite <-Hnextidx in HnextidxLtMax. simpl in HnextidxLtMax.
+        assert(Hcurr: kernelStructureEntriesNb -1 = currentidx) by lia.
+        rewrite <-Hcurr in *. simpl in HinLeftEntries. change 7 with (kernelStructureEntriesNb - 1) in *.
+        unfold Paddr.addPaddrIdx in HinLeftEntries. unfold CIndex in HinLeftEntries.
+        destruct (le_dec (kernelStructureEntriesNb-1) maxIdx); try(lia).
+        cbn -[kernelStructureEntriesNb] in HinLeftEntries.
+        unfold blkoffset in Hentry. rewrite <-plus_n_O in Hentry. unfold CPaddr in Hentry.
+        destruct (le_dec (currentkernelstructure + (kernelStructureEntriesNb - 1)) maxAddr);
+              try(exfalso; simpl in HinLeftEntries; congruence).
+        assert(Hentryaddr: forall Hi, entryaddr = {| p := currentkernelstructure + (kernelStructureEntriesNb -1);
+                                                     Hp := Hi |}).
+        { rewrite Hentry. intro. f_equal. apply proof_irrelevance. }
+        rewrite <-Hentryaddr in HinLeftEntries. unfold isBE in HBE.
+        destruct (lookup entryaddr (memory s) beqAddr); try(exfalso; congruence).
+        destruct v; try(exfalso; congruence).
+        destruct (PeanoNat.Nat.eqb (kernelStructureEntriesNb - 1) 0) eqn:HkernelNbMOneNotZero.
+        { apply PeanoNat.Nat.eqb_eq in HkernelNbMOneNotZero. exfalso. simpl in HkernelNbMOneNotZero. lia. }
+        unfold StateLib.Index.pred in HinLeftEntries. apply PeanoNat.Nat.eqb_neq in HkernelNbMOneNotZero.
+        cbn -[kernelStructureEntriesNb] in *. destruct (gt_dec (kernelStructureEntriesNb - 1) 0); try(lia).
+        cbn in HinLeftEntries. destruct Hblock as [blockstart [blockend (Hstart & Hend & Hbounds)]].
+        exists entryaddr. exists blockstart. exists blockend. unfold bentryStartAddr in *.
+        unfold bentryEndAddr in *. unfold bentryPFlag in *.
+        destruct (lookup entryaddr (memory s) beqAddr) eqn:HlookupEntry; try(exfalso; congruence).
+        destruct v; try(exfalso; congruence).
+        destruct (present b0); try(simpl in HinLeftEntries; exfalso; congruence). simpl in HinLeftEntries.
+        rewrite HlookupEntry in HinLeftEntries. subst blockstart. subst blockend. split. reflexivity. split.
+        reflexivity. split. reflexivity. split. rewrite app_nil_r in HinLeftEntries. assumption.
+        apply andb_false_iff in H. split. rewrite MaxIdxNextEq. cbn -[kernelStructureEntriesNb].
+        unfold Paddr.addPaddrIdx. unfold CIndex.
+        destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia). cbn -[kernelStructureEntriesNb].
+        destruct (le_dec (currentkernelstructure + (kernelStructureEntriesNb - 1)) maxAddr); try(lia).
+        rewrite <-Hentryaddr. rewrite HlookupEntry.
+        assert(HkernMinNotZero: kernelStructureEntriesNb - 1 <> 0) by lia.
+        apply PeanoNat.Nat.eqb_neq in HkernMinNotZero. rewrite HkernMinNotZero. unfold StateLib.Index.pred.
+        cbn -[kernelStructureEntriesNb]. apply PeanoNat.Nat.eqb_neq in HkernMinNotZero.
+        destruct (gt_dec (kernelStructureEntriesNb - 1) 0); try(lia). simpl. left; reflexivity.
+        destruct H as [HnotPres | HnotBounds].
+        - exfalso; congruence.
+        - subst matchcomp. assumption.
+			}
+Qed.
+
+Lemma findExactBlockInKSAuxPartial n (currentkernelstructure idblock endblock kernel : paddr) (P : state -> Prop) :
+{{  fun s : state => P s /\ BlocksRangeFromKernelStartIsBE s
+                    /\ nullAddrExists s /\ nextKernelIsValid s /\ NextKSOffsetIsPADDR s
+                    /\ (forall addr nextKSaddr nextKS, (*TODO change that if needed*)
+                          In nextKS (completeListOfKernelsAux n currentkernelstructure s)
+                          -> isKS addr s
+                          -> nextKSAddr addr nextKSaddr s
+                          -> nextKSentry nextKSaddr nextKS s
+                          -> nextKS <> nullAddr
+                          -> isKS nextKS s)
+										/\ isKS currentkernelstructure s
+                    /\ (exists kernList,
+                         isKS kernel s
+                         /\ isListOfKernelsAux kernList kernel s
+                         /\ currentkernelstructure = last kernList kernel
+                         /\ (forall kernListBis, isListOfKernelsAux kernListBis kernel s
+                                                  -> length kernListBis < maxNbPrepare+1)
+                         /\ (In idblock (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntriesAux n
+                                      currentkernelstructure s)) s) s)
+                          \/ ((exists block blockstart blockend,
+                                    bentryStartAddr block blockstart s
+                                    /\ bentryEndAddr block blockend s
+                                    /\ bentryPFlag block true s
+                                    /\ In idblock (getAllPaddrBlock blockstart blockend)
+                                    /\ In block (filterOptionPaddr (getKSEntriesAux (maxNbPrepare+1)
+                                                  kernel s))
+                                    /\ (beqAddr blockstart idblock && beqAddr blockend endblock = false))
+                              /\ ~In idblock (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntriesAux
+                                        n currentkernelstructure s)) s) s))))
+                    /\ NoDup (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntriesAux n
+                                currentkernelstructure s)) s) s)
+                    /\ (forall kernList, isListOfKernelsAux kernList kernel s -> NoDup (kernel::kernList))
+                    /\ (exists part pdentry, In part (getPartitions multiplexer s)
+                          /\ lookup part (memory s) beqAddr = Some (PDT pdentry)
+                          /\ In currentkernelstructure (completeListOfKernels (structure pdentry) s)
+                          /\ In kernel (completeListOfKernels (structure pdentry) s))
+}}
+Internal.findExactBlockInKSAux n currentkernelstructure idblock endblock
+{{fun (blockaddr : paddr) (s : state) => P s /\
+  exists kernList block blockstart blockend,
+    bentryStartAddr block blockstart s
+    /\ bentryEndAddr block blockend s
+    /\ bentryPFlag block true s
+    /\ isKS kernel s
+    /\ isListOfKernelsAux kernList kernel s
+    /\ currentkernelstructure = last kernList kernel
+		/\ In block (filterOptionPaddr (getKSEntriesAux (maxNbPrepare+1) kernel s))
+    /\ (blockaddr = nullAddr /\ In idblock (getAllPaddrBlock blockstart blockend)
+        /\ (beqAddr blockstart idblock && beqAddr blockend endblock = false)
+      \/ (block = blockaddr /\ beqAddr blockstart idblock = true /\ beqAddr blockend endblock = true ))
+}}.
+Proof.
+(* revert mandatory to generalize the induction hypothesis *)
+revert currentkernelstructure idblock endblock P. induction n.
+- (* n = 0 *)
+	intros. cbn -[maxNbPrepare].
+	(* MALInternal.getNullAddr *)
+	eapply weaken. unfold MALInternal.getNullAddr.
+	eapply WP.ret. intros s Hprops. cbn -[maxNbPrepare].
+  destruct Hprops as (HPs & HidxIsBE & Hnull & HnextProps & HnextOffset & HnextKS & HKS & HpropsOr & _).
+  destruct HpropsOr as [kernList (HkernIsKS & HkernList & HcurrIsLast & _ & HpropsOr)].
+  destruct HpropsOr as [Hcontra | ([block [blockstart [blockend (Hstart & Hend & Hpresent & HaddrIn &
+        HblockIn & Hproblem)]]] & _)]; try(exfalso; congruence). split. assumption.
+  exists kernList. exists block. exists blockstart. exists blockend. split. assumption. split. assumption. split.
+  assumption. split. assumption. split. assumption. split. assumption. split; try(left; intuition). assumption.
+- (* n = S n*)
+	unfold Internal.findExactBlockInKSAux.
+	intros.
+	eapply bindRev.
+	{ (** MALInternal.Index.zero *)
+		eapply weaken. apply Index.zero.
+		intros. simpl. apply H.
+	}
+	intro zero.
+	eapply bindRev.
+	{ (** Internal.findBlockInKSInStructAux *)
+		eapply weaken. apply findExactBlockInKSInStructAuxBis.
+		intros s Hprops. split. apply Hprops.
+    destruct Hprops as ((HPs & HidxIsBE & Hnull & HnextProps & HnextOffset & HnextKS & HKS & HpropsOr & HnoDup & _ &
+      Hpart) & Hzero).
+    assert(HzeroIsNull: i zero = 0).
+    {
+      subst zero. unfold CIndex. destruct (le_dec 0 maxIdx); try(lia). simpl. reflexivity.
+    }
+    rewrite HzeroIsNull. rewrite PeanoNat.Nat.sub_0_r. split. assumption. split. assumption. split. assumption.
+    assert(kernelStructureEntriesNb > 0) by (apply KSEntriesNbNotZero).
+    assert(maxIdx > kernelStructureEntriesNb) by (apply maxIdxBiggerThanNbOfKernels). split. lia. split.
+    unfold N. rewrite maxIdxEqualMaxAddr in *. lia.
+    destruct HpropsOr as [kernList (HkernIsKS & HkernList & HcurrIsLast & HkernListsProp & HpropsOr)].
+    destruct HpropsOr as [HcallRec | HblockFoundWrong].
+    { (*In idblock (getAllPaddrAux (filterOptionPaddr (getKSEntriesAux (S n) currentkernelstructure s)) s)*)
+      assert(HeqLists: filterOptionPaddr (getKSEntriesInStructAux (maxIdx + 1) currentkernelstructure s
+                              (CIndex (kernelStructureEntriesNb - 1)))
+                        = filterOptionPaddr (getKSEntriesInStructAux kernelStructureEntriesNb
+                             currentkernelstructure s (CIndex (kernelStructureEntriesNb - 1)))).
+      {
+        unfold nullAddrExists in Hnull.
+        assert(HeqNull: forall n Hhyp, {| p := 0; Hp := ADT.CPaddr_obligation_2 n Hhyp |} = nullAddr).
+        {
+          intros. unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia). f_equal.
+          apply proof_irrelevance.
+        }
+        apply getKSEntriesInStructAuxEqFuelSuffGen.
+        - assert(Htriv: CIndex (kernelStructureEntriesNb - 1) < kernelStructureEntriesNb).
+          { unfold CIndex. destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia). cbn. lia. }
+          specialize(HidxIsBE currentkernelstructure (CIndex (kernelStructureEntriesNb - 1)) HKS Htriv).
+          unfold CPaddr in HidxIsBE.
+          destruct (le_dec (currentkernelstructure + CIndex (kernelStructureEntriesNb - 1)) maxAddr);
+              try(assumption).
+          rewrite HeqNull in HidxIsBE. exfalso. unfold isBE in HidxIsBE. unfold isPADDR in Hnull.
+          destruct (lookup nullAddr (memory s) beqAddr); try(congruence). destruct v; congruence.
+        - lia.
+        - unfold CIndex. destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia).
+          cbn -[kernelStructureEntriesNb]. lia.
+        - intros idx Hi HidxValid. assert(HvalIdx: i (CIndex idx) = idx).
+          {
+            rewrite <-maxIdxEqualMaxAddr in Hi. unfold CIndex. destruct (le_dec idx maxIdx); try(lia). reflexivity.
+          }
+          assert(HidxValidBis: CIndex idx < kernelStructureEntriesNb).
+          {
+            rewrite HvalIdx. unfold CIndex in HidxValid.
+            destruct (le_dec (kernelStructureEntriesNb - 1) maxIdx); try(lia).
+            cbn -[kernelStructureEntriesNb] in HidxValid. lia.
+          }
+          specialize(HidxIsBE currentkernelstructure (CIndex idx) HKS HidxValidBis).
+          rewrite HvalIdx in HidxIsBE.
+          unfold CPaddr in HidxIsBE. destruct (le_dec (currentkernelstructure + idx) maxAddr);
+              try(exfalso; congruence).
+          assert(Heq: {|
+                        p := currentkernelstructure + idx;
+                        Hp := ADT.CPaddr_obligation_1 (currentkernelstructure + idx) l
+                      |} = {| p := currentkernelstructure + idx; Hp := Hi |}).
+          {
+            f_equal. apply proof_irrelevance.
+          }
+          rewrite Heq in HidxIsBE. assumption.
+      }
+      rewrite <-HeqLists. set(Q := In idblock (getAllPaddrAux (filterPresent (filterOptionPaddr
+                              (getKSEntriesInStructAux (maxIdx + 1) currentkernelstructure s (CIndex 
+                                (kernelStructureEntriesNb - 1)))) s) s)).
+      assert(Hor: Q \/ ~Q) by (apply Classical_Prop.classic).
+      destruct Hor as [HQ | HnotQ].
+      - left. left. assumption.
+      - right. assumption.
+    }
+    { (*HblockFoundWrong*)
+      destruct HblockFoundWrong as ([block [blockstart [blockend (Hstart & Hend & Hpresent & HaddrIn & HblockIn &
+          Hbounds)]]] & HblockNotInRec). cbn -[kernelStructureEntriesNb] in HblockNotInRec. right.
+      destruct Hpart as [part [pdentry (HpartIsPart & HlookupPart & HcurrIsConfig & _)]].
+      specialize(HnextProps part pdentry currentkernelstructure HpartIsPart HlookupPart HcurrIsConfig HKS).
+      destruct HnextProps as (HnextValidAddr & [nextAddr (HlookupNextAddr & HnextAddr)]).
+      unfold Paddr.addPaddrIdx in HblockNotInRec.
+      destruct (le_dec (currentkernelstructure + nextoffset) maxAddr); try(lia).
+      rewrite HlookupNextAddr in HblockNotInRec. destruct HnextAddr as [(HnextIsKS & HnextIsConfig) | HnextIsNull].
+      - unfold isKS in HnextIsKS. destruct (lookup nextAddr (memory s) beqAddr); try(exfalso; congruence).
+        destruct v; try(exfalso; congruence). rewrite filterOptionPaddrSplit in HblockNotInRec.
+        rewrite filterPresentSplit in HblockNotInRec.
+        rewrite getAllPaddrAuxSplit in HblockNotInRec. apply Lib.in_app_or_neg in HblockNotInRec.
+        destruct HblockNotInRec. assumption.
+      - unfold nullAddrExists in Hnull. unfold isPADDR in Hnull. subst nextAddr.
+        destruct (lookup nullAddr (memory s) beqAddr); try(exfalso; congruence).
+        destruct v; try(exfalso; congruence).
+        assert(HeqNull: nullAddr = {| p := 0; Hp := ADT.CPaddr_obligation_1 0 (PeanoNat.Nat.le_0_l maxAddr) |}).
+        {
+          unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia). f_equal.
+          apply proof_irrelevance.
+        }
+        rewrite DTL.beqAddrTrue in HeqNull. rewrite HeqNull in HblockNotInRec. assumption.
+    }
+	}
+	intro foundblock.
+	eapply bindRev.
+	{ (** Internal.compareAddrToNull *)
+		eapply weaken. apply compareAddrToNull.
+		intros. simpl. apply H.
+	}
+	intro foundblockisnull.
+	case_eq foundblockisnull.
+	+ (* case_eq foundblockisnull = true *)
+		intros.
+		eapply bindRev.
+		{ (** MAL.readNextFromKernelStructureStart *)
+			eapply weaken. apply readNextFromKernelStructureStart.
+			intros. simpl. split. apply H0. unfold consInitStruct in *.
+			unfold consInitStruct in *. intuition.
+		}
+		intro nextkernelstructure.
+		eapply bindRev.
+		{ (** Internal.compareAddrToNull *)
+			eapply weaken. apply compareAddrToNull.
+			intros. simpl. apply H0.
+		}
+		intro nextKSisnull.
+		case_eq nextKSisnull.
+		* (* case_eq nextKSisnull = true *)
+			intros.
+		{ (** ret *)
+			eapply weaken. apply ret.
+			intros s Hprops. cbn -[getKSEntriesAux]. destruct Hprops as ((((((HPs & HidxIsBE & Hnull & HnextProps &
+        HnextOffset & HnextKS & HKS & HpropsOrPrev) & _) & _ & _ & HpropsOrFound) & HbeqBlockNull) & HnextKern) &
+        HbeqNextNull). split. assumption. rewrite <-DTL.beqAddrTrue in *. subst foundblock.
+      subst nextkernelstructure. unfold nullAddrExists in Hnull.
+      destruct HpropsOrFound as [HpropsOrFound | Hcontra]; try(destruct Hcontra as [entry (HlookupNull & _)];
+          unfold isPADDR in Hnull; rewrite HlookupNull in Hnull; exfalso; congruence).
+      destruct HpropsOrFound as (_ & HpropsOrFound).
+      destruct HpropsOrPrev as (HpropsOrPrev & HnoDupRemains & HnoDupKernList & Hpart).
+      destruct HpropsOrPrev as [kernList (HkernIsKS & HkernList & HcurrIsLast & HkernListsProp &
+              HpropsOrPrev)].
+      destruct HpropsOrPrev as [HaddrInKernRec | HfoundWrong]; try(destruct HfoundWrong as ([block [blockstart
+              [blockend HfoundWrong]]] & HidNotInRemains); exists kernList;
+            exists block; exists blockstart; exists blockend; intuition).
+      destruct HnextKern as [offset ((Hoffset & HnextAddr) & HnextKSB)].
+      destruct HpropsOrFound as [HfoundWrong | HaddrNotInKern]; try(destruct HfoundWrong as [block [blockstart
+              [blockend HfoundWrong]]]; exists kernList; exists block; exists blockstart;
+            exists blockend).
+      + assert(In block (filterOptionPaddr (getKSEntriesAux (maxNbPrepare+1) kernel s))).
+        {
+          destruct Hpart as [part [pdentry (HpartIsPart & HlookupPart & _ & HkernIsConfig)]].
+          apply blockInGetKSEntriesAuxIncl with part pdentry currentkernelstructure kernList; try(assumption).
+          intuition.
+        }
+        intuition.
+      + assert(HeqLists: forall m, filterOptionPaddr (getKSEntriesAux (S m) currentkernelstructure s)
+                          = filterOptionPaddr (getKSEntriesInStructAux (maxIdx + 1) currentkernelstructure s
+                               (CIndex (kernelStructureEntriesNb - 1)))).
+        {
+          intro. destruct Hpart as [part [pdentry (HpartIsPart & HlookupPart & HcurrIsConfig & _)]].
+          specialize(HnextProps part pdentry currentkernelstructure HpartIsPart HlookupPart HcurrIsConfig HKS).
+          destruct HnextProps as (HleNext & [nextAddr (HlookupNext & HnextType)]).
+          cbn -[kernelStructureEntriesNb].
+          unfold nextKSentry in *. subst offset. unfold Paddr.addPaddrIdx. unfold CPaddr in HnextKSB.
+          destruct (le_dec (currentkernelstructure + nextoffset) maxAddr); try(lia). rewrite HlookupNext.
+          rewrite HlookupNext in HnextKSB. subst nextAddr. unfold isPADDR in Hnull.
+          destruct (lookup nullAddr (memory s) beqAddr); try(exfalso; congruence).
+          destruct v; try(exfalso; congruence).
+          assert(HeqNull: nullAddr = {| p := 0; Hp := ADT.CPaddr_obligation_1 0 (PeanoNat.Nat.le_0_l maxAddr) |}).
+          {
+            unfold nullAddr. unfold CPaddr. destruct (le_dec 0 maxAddr); try(lia). f_equal.
+            apply proof_irrelevance.
+          }
+          rewrite DTL.beqAddrTrue in HeqNull. rewrite HeqNull. reflexivity.
+        }
+        rewrite HeqLists in HaddrInKernRec. exfalso; congruence.
+		}
+		* (* case_eq nextKSisnull = false *)
+			intros.
+			{ (** induction hypothesis *)
+				fold Internal.findExactBlockInKSAux. eapply strengthen. eapply weaken.
+				+ eapply IHn.
+				+ intros s Hprops. cbn -[maxNbPrepare nullAddr]. split. apply Hprops.
+          destruct Hprops as ((((((HPs & HidxIsBE & Hnull & HnextProps & HnextOffset & HnextKS & HKS & HpropsOrPrev)
+            & _) & _ & _ & HpropsOrFound) & HbeqBlockNull) & HnextKern) & HbeqNextNull). do 4 (split; trivial).
+          assert(HKSCopy: isKS currentkernelstructure s) by assumption.
+				  destruct HnextKern as [offset ((Hoffset & HnextAddr) & HnextValue)].
+          assert(forall addr nextKSaddr nextKS, In nextKS (completeListOfKernelsAux n nextkernelstructure s)
+            -> isKS addr s -> nextKSAddr addr nextKSaddr s -> nextKSentry nextKSaddr nextKS s
+            -> nextKS <> nullAddr -> isKS nextKS s).
+          {
+            intros addr nextKSaddr nextKS HnextInCompL HaddrIsKS HnextA Hnext HbeqNextNullB.
+            assert(HnextInCompLRec: In nextKS (completeListOfKernelsAux (S n) currentkernelstructure s)).
+            {
+              simpl. subst offset. unfold nextKSentry in *.
+              destruct (lookup (CPaddr (currentkernelstructure+nextoffset)) (memory s) beqAddr);
+                try(exfalso; congruence). destruct v; try(exfalso; congruence). rewrite <-HnextValue.
+              rewrite beqAddrSym in HbeqNextNull. rewrite HbeqNextNull. simpl. auto.
+            }
+            specialize(HnextKS addr nextKSaddr nextKS HnextInCompLRec HaddrIsKS HnextA Hnext HbeqNextNullB).
+            assumption.
+          }
+				  split; trivial. assert(isKS nextkernelstructure s).
+				  {
+            rewrite <-beqAddrFalse in *. apply HnextKS with currentkernelstructure offset; auto. simpl.
+					  subst offset. unfold nextKSentry in *.
+            destruct (lookup (CPaddr (currentkernelstructure+nextoffset)) (memory s) beqAddr);
+              try(exfalso; congruence). destruct v; try(exfalso; congruence). rewrite <-HnextValue.
+            rewrite beqAddrFalse in HbeqNextNull. rewrite beqAddrSym in HbeqNextNull. rewrite HbeqNextNull. simpl.
+            auto.
+				  }
+          split. assumption. destruct HpropsOrPrev as ([kernList (HkernIsKS & HkernList & HcurrIsLast &
+            Hlength & HpropsOrPrev)] & HnoDupKSE & HnoDupKernList & [part [pdentry (HpartIsPart & HlookupPart &
+            HcurrIsConfig & HkernIsConfig)]]).
+          assert(nextKernelIsValid s) by assumption.
+          specialize(HnextProps part pdentry currentkernelstructure HpartIsPart HlookupPart HcurrIsConfig HKS).
+          destruct HnextProps as (HleNext & [nextAddr (HlookupNext & HnextType)]).
+          assert(nextAddr = nextkernelstructure).
+          {
+            subst offset. unfold nextKSentry in *. unfold CPaddr in HnextValue.
+            destruct (le_dec (currentkernelstructure + nextoffset) maxAddr); try(lia). rewrite HlookupNext in *.
+            auto.
+          }
+          subst nextAddr. rewrite <-beqAddrFalse in HbeqNextNull.
+          destruct HnextType as [(HnextIsKS & HnextIsConfig) | Hcontra]; try(exfalso; congruence).
+          assert(HeqLists: filterOptionPaddr (getKSEntriesAux (S n) currentkernelstructure s) =
+                              filterOptionPaddr (getKSEntriesInStructAux (maxIdx + 1) currentkernelstructure s
+                                    (CIndex (kernelStructureEntriesNb - 1)))
+                              ++ (filterOptionPaddr (getKSEntriesAux n nextkernelstructure s))).
+          {
+            cbn -[kernelStructureEntriesNb].
+            unfold nextKSentry in *. subst offset. unfold Paddr.addPaddrIdx. unfold CPaddr in HnextValue.
+            destruct (le_dec (currentkernelstructure + nextoffset) maxAddr); try(lia). rewrite HlookupNext.
+            rewrite HlookupNext in *. unfold isKS in *.
+            destruct (lookup nextkernelstructure (memory s) beqAddr); try(exfalso; congruence).
+            destruct v; try(exfalso; congruence). rewrite filterOptionPaddrSplit. reflexivity.
+          }
+          rewrite HeqLists in HnoDupKSE. rewrite filterPresentSplit in HnoDupKSE.
+          rewrite getAllPaddrAuxSplit in HnoDupKSE. apply Lib.NoDupSplitInclIff in HnoDupKSE.
+          destruct HnoDupKSE as ((_ & HnoDupRemainsRec) & Hdisjoint).
+          assert(exists partition pdentryB, In partition (getPartitions multiplexer s)
+            /\ lookup partition (memory s) beqAddr = Some (PDT pdentryB)
+            /\ In nextkernelstructure (completeListOfKernels (structure pdentryB) s)
+            /\ In kernel (completeListOfKernels (structure pdentryB) s)).
+          { exists part. exists pdentry. auto. }
+          split; try(split; try(split)); trivial.
+          exists (kernList++[nextkernelstructure]). split. assumption. split.
+          {
+            apply not_eq_sym in HbeqNextNull.
+            apply isListOfKernelsAuxRec with currentkernelstructure; try(assumption).
+            unfold nextKSentry in *. rewrite Hoffset in HnextValue.
+            destruct (lookup (CPaddr (currentkernelstructure+nextoffset)) (memory s) beqAddr);
+                try(exfalso; congruence). destruct v; try(exfalso; congruence). subst p. reflexivity.
+          }
+          split. apply eq_sym. apply last_last. split. assumption. rewrite HeqLists in *.
+          rewrite filterPresentSplit in HpropsOrPrev.
+          assert(HnegImpl: forall l,
+                    ~In idblock (getAllPaddrAux (l ++
+                                filterPresent (filterOptionPaddr (getKSEntriesAux n nextkernelstructure s)) s) s)
+                    -> ~In idblock (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntriesAux n
+                                      nextkernelstructure s)) s) s)).
+          {
+            intros l HidNotIn. rewrite getAllPaddrAuxSplit in HidNotIn. apply Lib.in_app_or_neg in HidNotIn.
+            destruct HidNotIn. assumption.
+          }
+          rewrite <-DTL.beqAddrTrue in HbeqBlockNull. subst foundblock.
+          unfold nullAddrExists in Hnull.
+          destruct HpropsOrFound as [HpropsOrFound | Hcontra]; try(destruct Hcontra as [entry (HlookupNull & _)];
+              unfold isPADDR in Hnull; rewrite HlookupNull in Hnull; exfalso; congruence).
+          destruct HpropsOrFound as (_ & HpropsOrFound).
+				  destruct HpropsOrPrev as [HaddrInKernRec | HfoundWrong]; try(right; destruct HfoundWrong as ([block
+                [blockstart [blockend HfoundWrong]]] & HnotInRemains); split; try(apply HnegImpl with
+                (filterPresent (filterOptionPaddr (getKSEntriesInStructAux (maxIdx + 1) currentkernelstructure s
+                (CIndex (kernelStructureEntriesNb - 1)))) s); intuition); exists block; exists blockstart;
+                exists blockend; intuition).
+          rewrite getAllPaddrAuxSplit in HaddrInKernRec. apply in_app_or in HaddrInKernRec.
+          destruct HpropsOrFound as [HfoundWrong | HaddrNotInKern].
+          {
+            right.
+            destruct HfoundWrong as [block [blockstart [blockend (Hstart & Hend & Hpresent & HidIn & HblockIn &
+                  Hbounds)]]].
+            assert(HidInWithBlock: In idblock (getAllPaddrAux (filterPresent (filterOptionPaddr
+                      (getKSEntriesInStructAux (maxIdx + 1) currentkernelstructure s (CIndex
+                        (kernelStructureEntriesNb - 1)))) s) s)).
+            {
+              apply blockIsMappedAddrInPaddrList with block. unfold bentryPFlag in Hpresent.
+              destruct (lookup block (memory s) beqAddr) eqn:HlookupBlock; try(exfalso; congruence).
+              destruct v; try(exfalso; congruence). apply eq_sym in Hpresent.
+              apply presentIsInFilterPresent with b; try(assumption). simpl. unfold bentryStartAddr in Hstart.
+              unfold bentryEndAddr in Hend.
+              destruct (lookup block (memory s) beqAddr); try(exfalso; congruence).
+              destruct v; try(exfalso; congruence). rewrite app_nil_r. rewrite <-Hstart. rewrite <-Hend.
+              assumption.
+            }
+            specialize(Hdisjoint idblock HidInWithBlock). split; try(assumption). exists block.
+            exists blockstart. exists blockend. split. assumption. split. assumption. split. assumption.
+            split. assumption. split; try(assumption).
+            apply blockInGetKSEntriesAuxIncl with part pdentry currentkernelstructure kernList;
+                  try(assumption); unfold consInitStruct in *; intuition.
+          }
+          destruct HaddrInKernRec as [Hcontra | HaddrInKernRec]; try(exfalso; congruence). left.
+          assumption.
+			  + intros s blockaddr Hprops. destruct Hprops as (((((((HPs & HidxIsBE & Hnull & HnextProps & HnextOffset &
+            HnextKS & HKS & HpropsOrPrev) & _) & _ & _ & HpropsOrFound) & HbeqBlockNull) & HnextKern) & HbeqNextNull)
+            & Hout). split; trivial.
+          destruct Hout as [kernList [block [blockstart [blockend (Hstart & Hend & Hpresent &
+              HkernelIsKS & HkernList & HnextIsLast & HblockIn & HpropsOr)]]]].
+          destruct HpropsOrPrev as ([kernListBis (HkernBisIsKS & HkernListBis & HcurrIsLast &
+                HpropsOrPrev)] & HnoDup & HnoDupKernList & Hpart).
+          exists kernListBis. exists block. exists blockstart. exists blockend. intuition.
+		}
+	+ (* case_eq foundblockisnull = false *)
+		intros.
+		{ (** ret *)
+			eapply weaken. apply ret.
+			intros s Hprops. cbn -[maxNbPrepare]. destruct Hprops as ((((HPs & HidxIsBE & Hnull & HnextProps & HnextOffset
+        & HnextKS & HKS & HpropsOrPrev) & _) & _ & _ & HpropsOrFound) & HbeqBlockNull).
+      rewrite <-beqAddrFalse in HbeqBlockNull.
+      destruct HpropsOrFound as [Hcontra | Hfoundblock]; try(destruct Hcontra; exfalso; congruence).
+      split; trivial. destruct Hfoundblock as [bentry (HlookupBlock & HPFlag & Hfinalidx &
+            [blockstart [blockend (Hstart & Hend & HblockIn & HblockBounds)]])].
+      destruct HpropsOrPrev as (HpropsOrPrev & HnoDupRemains & HnoDupKernList & [part [pdentry (HpartIsPart &
+        HlookupPart & _ & HkernIsConfig)]]).
+      destruct HpropsOrPrev as [kernList (HkernelIsKS & HkernList & HcurrIsLast & Hlength & HpropsOrPrev)].
+      exists kernList. exists foundblock. exists blockstart. exists blockend.
+      assert(In foundblock (filterOptionPaddr (getKSEntriesAux (maxNbPrepare+1) kernel s))).
+      {
+        apply InFilterPresentInList in HblockIn.
+        apply blockInGetKSEntriesAuxIncl with part pdentry currentkernelstructure kernList; try(assumption);
+              unfold consInitStruct in *; intuition.
+      }
+      intuition.
+	}
+Qed.
+
+Lemma findExactBlockInKSBis (idPD blockEntryAddr blockEndAddr: paddr) (P : state -> Prop) :
+{{ fun s => P s /\ BlocksRangeFromKernelStartIsBE s
+            /\ nullAddrExists s /\ nextKernelIsValid s /\ NextKSOffsetIsPADDR s
+            /\ (exists pdentry,
+                  lookup idPD (memory s) beqAddr = Some (PDT pdentry)
+                  /\(forall addr nextKSaddr nextKS, (*TODO change that if needed*)
+                      In nextKS (completeListOfKernels (structure pdentry) s)
+                      -> isKS addr s
+                      -> nextKSAddr addr nextKSaddr s
+                      -> nextKSentry nextKSaddr nextKS s
+                      -> nextKS <> nullAddr
+                      -> isKS nextKS s))
+            /\ StructurePointerIsKS s /\ maxNbPrepareIsMaxNbKernels s /\ noDupListOfKerns s
+            /\ noDupMappedPaddrList s /\ In idPD (getPartitions multiplexer s)
+            /\ In blockEntryAddr (getAllPaddrAux (filterPresent (filterOptionPaddr (getKSEntries idPD s)) s) s)
+}}
+Internal.findExactBlockInKS idPD blockEntryAddr blockEndAddr
+{{fun (blockaddr : paddr) (s : state) => P s /\
+      exists block blockstart blockend,
+        bentryStartAddr block blockstart s
+        /\ bentryEndAddr block blockend s
+        /\ bentryPFlag block true s
+		    /\ In block (getMappedBlocks idPD s)
+        /\ (blockaddr = nullAddr /\ In blockEntryAddr (getAllPaddrBlock blockstart blockend)
+            /\ (beqAddr blockstart blockEntryAddr && beqAddr blockend blockEndAddr = false)
+          \/ (block = blockaddr /\ beqAddr blockstart blockEntryAddr = true
+              /\ beqAddr blockend blockEndAddr = true /\ bentryPFlag block true s ))
+}}.
+Proof.
+unfold Internal.findExactBlockInKS.
+eapply bindRev.
+{ (** MAL.readPDStructurePointer *)
+	eapply weaken. apply readPDStructurePointer.
+	intros s Hprops. simpl. split. apply Hprops. destruct Hprops as (_ & _ & _ & _ & _ & [pdentry (Hlookup & _)] & _).
+  unfold isPDT. rewrite Hlookup. trivial.
+}
+intro kernelstructurestart.
+eapply bindRev.
+{ (** Internal.compareAddrToNull *)
+	eapply weaken. apply compareAddrToNull.
+	intros. simpl. apply H.
+}
+intro kernelstructureisnull.
+case_eq kernelstructureisnull.
++ (* case_eq kernelstructureisnull = true *)
+	intros.
+	{ (** ret *)
+		eapply weaken. apply ret.
+		intros s Hprops. simpl. intuition. rewrite <-DTL.beqAddrTrue in *. subst kernelstructurestart.
+    unfold pdentryStructurePointer in *. unfold getKSEntries in *. exfalso.
+    destruct (lookup idPD (memory s) beqAddr); try(congruence). destruct v; try(congruence).
+    rewrite DTL.beqAddrTrue in H3. rewrite beqAddrSym in H3. rewrite H3 in *. simpl in *. congruence.
+	}
++ (* case_eq kernelstructureisnull = false *)
+	intro Hkernelstructureisnull.
+	{ (** Internal.findExactBlockInKSAux *)
+		eapply strengthen. eapply weaken.
+		apply findExactBlockInKSAuxPartial.
+		- intros s Hprops. cbn -[maxNbPrepare nullAddr]. split. apply Hprops.
+      destruct Hprops as (((_ & HidxIsBE & Hnull & HnextProps & HnextOffset & [pdentry (HlookupId & HnextKS)]
+        & HstructIsKS & HmaxNbPrep & HnoDupKerns & HnoDupUsed & HpartIsPart & HblockIn) & Hstruct) &
+        HbeqNullKern).
+      do 4 (split; trivial). unfold pdentryStructurePointer in Hstruct. unfold getKSEntries in HblockIn.
+      rewrite HlookupId in *. rewrite beqAddrSym in HbeqNullKern. rewrite Hstruct in HbeqNullKern.
+      rewrite HbeqNullKern in HblockIn. rewrite <-beqAddrFalse in HbeqNullKern.
+      specialize(HstructIsKS idPD pdentry HpartIsPart HlookupId HbeqNullKern). rewrite <-Hstruct in *.
+      assert(forall addr nextKSaddr nextKS,
+        In nextKS (completeListOfKernelsAux maxNbPreparePlusOne kernelstructurestart s)
+        -> isKS addr s -> nextKSAddr addr nextKSaddr s -> nextKSentry nextKSaddr nextKS s
+        -> nextKS <> nullAddr -> isKS nextKS s).
+      {
+        assert(Heq: completeListOfKernels (structure pdentry) s
+          = kernelstructurestart::completeListOfKernelsAux maxNbPreparePlusOne kernelstructurestart s).
+        {
+          assert(HkernList: isListOfKernels (completeListOfKernels (structure pdentry) s) idPD s).
+          { apply completeKernListIsListOfKern; assumption. }
+          specialize(HmaxNbPrep idPD (completeListOfKernels (structure pdentry) s) HpartIsPart HkernList).
+          unfold completeListOfKernels in *. rewrite <-Hstruct in *. unfold isKS in *.
+          destruct (lookup kernelstructurestart (memory s) beqAddr); try(exfalso; congruence).
+          destruct v; try(exfalso; congruence). rewrite HstructIsKS in *. rewrite indexEqRefl in *. f_equal.
+          cbn -[maxNbPrepare] in HmaxNbPrep. unfold maxNbPreparePlusOne. apply completeListOfKernelsAuxN; lia.
+        }
+        intros addr nextKSaddr nextKS Hnext. apply HnextKS. rewrite Hstruct. rewrite Heq. cbn -[maxNbPrepare]. auto.
+      }
+      split; trivial. split; trivial. instantiate(1:= kernelstructurestart). split.
+      + exists []. split. assumption. split. simpl. trivial. split. simpl. reflexivity.
+        split; try(left; assumption).
+        specialize(HmaxNbPrep idPD). intros kernList HkernList.
+        assert(HkernListExt: isListOfKernels (kernelstructurestart::kernList) idPD s).
+        { simpl. exists pdentry. rewrite <-Hstruct. intuition. }
+        specialize(HmaxNbPrep (kernelstructurestart::kernList) HpartIsPart HkernListExt). simpl in HmaxNbPrep. lia.
+      + split; try(split).
+        * specialize(HnoDupUsed idPD HpartIsPart).
+          unfold getMappedPaddr in HnoDupUsed. unfold getMappedBlocks in HnoDupUsed.
+          unfold getKSEntries in HnoDupUsed. rewrite HlookupId in HnoDupUsed.
+          rewrite <-Hstruct in HnoDupUsed. rewrite beqAddrFalse in HbeqNullKern.
+          rewrite HbeqNullKern in HnoDupUsed. assumption.
+        * specialize(HnoDupKerns idPD). intros kernList Hkernlist.
+          assert(HkernListExt: isListOfKernels (kernelstructurestart::kernList) idPD s).
+          { simpl. exists pdentry. rewrite <-Hstruct. intuition. }
+          specialize(HnoDupKerns (kernelstructurestart::kernList) HpartIsPart HkernListExt). assumption.
+        * exists idPD. exists pdentry. assert(In kernelstructurestart (completeListOfKernels (structure pdentry) s)).
+          {
+            subst kernelstructurestart. unfold completeListOfKernels. unfold isKS in *.
+            destruct (lookup (structure pdentry) (memory s) beqAddr); try(exfalso; congruence).
+            destruct v; try(exfalso; congruence). rewrite HstructIsKS. unfold zero. rewrite indexEqRefl.
+            cbn -[maxNbPrepare]. auto.
+          }
+          auto.
+		- intros s blockaddr Hprops.
+      destruct Hprops as ((((HP & HidxIsBE & Hnull & HnextProps & HnextOffset & HnextKS & HstructIsKS & HmaxNbPrep &
+        HnoDupKerns & _ & HpartIsPart & HblockIn) & Hstruct) & HbeqNullKern) & HblockFound).
+      destruct HblockFound as [kernList [block [blockstart [blockend HblockFound]]]].
+      split. assumption. exists block. exists blockstart. exists blockend.
+      assert(In block (getMappedBlocks idPD s)).
+      {
+        unfold getMappedBlocks. unfold getKSEntries. unfold pdentryStructurePointer in Hstruct.
+        destruct (lookup idPD (memory s) beqAddr); try(exfalso; congruence).
+        destruct v; try(exfalso; congruence). rewrite <-Hstruct. rewrite beqAddrSym. rewrite HbeqNullKern.
+        destruct HblockFound as (_ & _ & HPFlag & HblockFound). unfold bentryPFlag in HPFlag.
+        destruct (lookup block (memory s) beqAddr) eqn:HlookupBlock; try(exfalso; congruence).
+        destruct v; try(exfalso; congruence). apply presentIsInFilterPresent with b; intuition.
+      }
+      intuition.
 	}
 Qed.

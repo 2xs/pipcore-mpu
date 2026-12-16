@@ -5332,6 +5332,27 @@ destruct v; try(simpl in *; congruence). destruct (beqAddr desc constantRootPart
 simpl in *. destruct HancIsAnc; auto.
 Qed.
 
+Lemma completeParentsListRecImplPDTSameParent n ancPart desc s0 s part pdentry newPdentry:
+s = {|
+      currentPartition := currentPartition s0;
+      memory := add part (PDT newPdentry) (memory s0) beqAddr
+    |}
+-> lookup part (memory s0) beqAddr = Some (PDT pdentry)
+-> parent newPdentry = parent pdentry
+-> In ancPart (filterOptionPaddr (completeParentsListRec n desc s))
+-> In ancPart (filterOptionPaddr (completeParentsListRec n desc s0)).
+Proof.
+intros Hs HlookupPart HparentsEq. revert desc. induction n; simpl; intros desc HancIsAnc; try(congruence).
+rewrite Hs in HancIsAnc at 1. simpl in HancIsAnc. destruct (beqAddr part desc) eqn:HbeqParts.
+- rewrite <-DTL.beqAddrTrue in HbeqParts. subst part. rewrite HlookupPart. rewrite HparentsEq in *.
+  destruct (beqAddr desc constantRootPartM); try(simpl in *; congruence). simpl in *.
+  destruct HancIsAnc; auto.
+- rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
+  destruct (lookup desc (memory s0) beqAddr); try(simpl in *; congruence).
+  destruct v; try(simpl in *; congruence). destruct (beqAddr desc constantRootPartM); try(simpl in *; congruence).
+  simpl in *. destruct HancIsAnc; auto.
+Qed.
+
 Lemma configAddressesBloodlinePartial part1 part2 addr s blockToDelete blockTDStart:
 (* parentOfPartitionIsPartition s *)
 (exists wrongParts,
@@ -5840,4 +5861,72 @@ destruct (beqAddr part1 (parent pdentry2)) eqn:HbeqPart1Parent2.
   rewrite beqAddrFalse in HbeqPart2Root. rewrite HbeqPart2Root in *. cbn -[succ] in Hpart1IsAnc.
   rewrite <-beqAddrFalse in *. destruct Hpart1IsAnc as [Hcontra | Hpart1IsAnc]; try(exfalso; congruence).
   apply completeParentsListRecN with succ; trivial; lia.
+Qed.
+
+Lemma parentsListIsInclInCompletePartial blockTDStart part pdbasepart parentsList s:
+partitionTreeIsTree s
+-> isChild s
+-> (exists wrongParts,
+    (forall partition entry,
+      lookup partition (memory s) beqAddr = Some (PDT entry)
+      -> (~In (parent entry) wrongParts
+          -> partition <> constantRootPartM
+          -> (exists parentEntry, lookup (parent entry) (memory s) beqAddr = Some (PDT parentEntry))
+              /\ In (parent entry) (getPartitions multiplexer s))
+        /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
+    /\ (forall oldPart, In oldPart wrongParts
+        -> (forall desc, In desc (getPartitions oldPart s)
+            -> desc <> blockTDStart
+            -> ~In desc (getPartitions multiplexer s))))
+-> lookup blockTDStart (memory s) beqAddr = None
+-> In pdbasepart (getPartitions multiplexer s)
+-> In part parentsList
+-> isParentsList s parentsList pdbasepart
+-> In part (filterOptionPaddr (completeParentsList pdbasepart s)).
+Proof.
+intros Htree HisChild HparentOfPart HlookupStart HbaseIsPart HpartIsParent HparentsList. unfold completeParentsList.
+assert(Hlen: length parentsList <= maxAddr + 1).
+{
+  apply PaddrListBoundedLength. revert HparentsList.
+  apply parentOfPartNotInParentsListsTailPartial with blockTDStart; assumption.
+}
+apply parentsListIsInclInCompleteAux with parentsList; try(assumption); lia.
+Qed.
+
+Lemma basePartNotLastInParentsListsPartial blockTDStart pdbasepartition parentsList lastPart s :
+partitionTreeIsTree s
+-> (exists wrongParts,
+    (forall partition entry,
+      lookup partition (memory s) beqAddr = Some (PDT entry)
+      -> (~In (parent entry) wrongParts
+          -> partition <> constantRootPartM
+          -> (exists parentEntry, lookup (parent entry) (memory s) beqAddr = Some (PDT parentEntry))
+              /\ In (parent entry) (getPartitions multiplexer s))
+        /\ (partition = constantRootPartM -> parent entry = nullAddr) /\ parent entry <> partition)
+    /\ (forall oldPart, In oldPart wrongParts
+        -> (forall desc, In desc (getPartitions oldPart s)
+            -> desc <> blockTDStart
+            -> ~In desc (getPartitions multiplexer s))))
+-> isChild s
+-> lookup blockTDStart (memory s) beqAddr = None
+-> In pdbasepartition (getPartitions multiplexer s)
+-> isParentsList s parentsList pdbasepartition
+-> lastPart = last parentsList pdbasepartition
+-> parentsList <> []
+-> pdbasepartition <> lastPart.
+Proof.
+intros HpartTree HparentOfPart HisChild HlookupStart HbaseIsPart HparentsList HlastIsLast HlistNotEmpty.
+intro Hcontra. subst lastPart.
+assert(HparentsListRec: isParentsList s (parentsList++parentsList) pdbasepartition).
+{
+  apply parentsListCons with pdbasepartition; assumption.
+}
+assert(HnoDup: NoDup (parentsList ++ parentsList)).
+{
+  apply parentOfPartNotInParentsListsTailPartial with pdbasepartition s blockTDStart; trivial.
+}
+destruct parentsList.
+- intros. intuition.
+- simpl in HnoDup. apply NoDup_cons_iff in HnoDup. destruct HnoDup as [HnoDup _].
+  assert(In p (parentsList ++ p :: parentsList)) by apply in_elt. congruence.
 Qed.
