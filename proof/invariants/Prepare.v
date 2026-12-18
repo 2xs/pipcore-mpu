@@ -2784,7 +2784,6 @@ intro. eapply bindRev.
           exists pdentry. split; trivial. split; trivial. split; trivial. split; trivial. split.
           * intro. reflexivity.
           * intro Hcontra. exfalso; congruence.
-      - unfold consInitStruct in *; intuition.
       (* END partitionTreeIsTree *)
     }
 
@@ -7028,8 +7027,6 @@ intro. eapply bindRev.
         rewrite HlookupLasts2 in *. exfalso; congruence.
       }
       rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; try(apply not_eq_sym); trivial.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs2. assumption.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
   assert(Hstructs3: StructurePointerIsKS s3).
   {
@@ -7128,8 +7125,6 @@ intro. eapply bindRev.
   assert(HgetPartsEqs4: getPartitions multiplexer s4 = getPartitions multiplexer s3).
   {
     rewrite Hs4. apply getPartitionsEqPDT with prevPDentry; try(rewrite Hprev2); trivial.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs3. rewrite HgetPartsEqs2. assumption.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
   assert(Hstructs4: StructurePointerIsKS s4).
   {
@@ -7187,8 +7182,6 @@ intro. eapply bindRev.
   assert(HgetPartsEqs5: getPartitions multiplexer s5 = getPartitions multiplexer s4).
   {
     rewrite Hs5. apply getPartitionsEqPDT with prevPDentry2; try(rewrite Hprev3); trivial.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs4. rewrite HgetPartsEqs3. rewrite HgetPartsEqs2. assumption.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
   assert(Hstructs5: StructurePointerIsKS s5).
   {
@@ -7247,9 +7240,6 @@ intro. eapply bindRev.
   {
     rewrite <-HgetPartsEqs1. rewrite <-HgetPartsEqs2. rewrite <-HgetPartsEqs3. rewrite <-HgetPartsEqs4.
     rewrite <-HgetPartsEqs5. rewrite Hs. apply getPartitionsEqPDT with prevPDentry3; try(rewrite HnewPD); trivial.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs5. rewrite HgetPartsEqs4. rewrite HgetPartsEqs3.
-      rewrite HgetPartsEqs2. assumption.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
   destruct HpropsBis as (HlastBlock & HlastIdx & HbeqNullGlob & HlebMaxPrep & HkernEntries & HblockEq & HbeqNullBlock
     & HtotLen & HltSizeTot & Hsize & HblockStartEq & Hmax & HnewNbFree & HsuccNbPrep & HlebNewFreeMax).

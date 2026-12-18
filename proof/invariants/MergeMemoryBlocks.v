@@ -2835,7 +2835,6 @@ intro block2End. eapply bindRev.
     -> isParentsList s parentsList part).
   {
     intros parentsList part HpartIsPDT. apply isParentsListEqBERev with bentry1; auto.
-    unfold consistency1 in *; intuition.
   }
 
   split.
@@ -9759,8 +9758,6 @@ intro. eapply bindRev.
   assert(HgetPartsEqss1: getPartitions multiplexer s = getPartitions multiplexer s1).
   {
     rewrite <-HgetPartsEqs2s1. rewrite Hs. apply getPartitionsEqPDT with pdentry2; auto.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs2s1. unfold consistency1 in *; intuition.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
   assert(HgetFreeEq: forall partition, In partition (getPartitions multiplexer s1)
     -> getFreeSlotsList partition s = getFreeSlotsList partition s1).
@@ -11663,7 +11660,6 @@ assert(HgetPartsEqs: forall partition, In partition (getPartitions multiplexer s
   intros partition HpartIsPart. unfold is_true in *. destruct enable_succeeded.
   - assert(HeqTriv: true = true) by reflexivity. specialize(HenableSucc HeqTriv).
     destruct HenableSucc as [pdentry1 (Hs & _)]. rewrite Hs. apply getPartitionsEqPDT with pdentry; trivial.
-    1-2: unfold consistency in *; unfold consistency1 in *; intuition.
   - assert(HeqTriv: false <> true) by auto. specialize(HenableNotSucc HeqTriv). subst s. reflexivity.
 }
 assert(HgetChildrenEqs: forall partition, getChildren partition s = getChildren partition s0).

@@ -1592,12 +1592,6 @@ intro. eapply bindRev.
     rewrite Hs3. destruct Hsh1 as [sh1entry [sh1entryaddr (HlookupSh1 & HPDChild & Hsh1)]].
     apply getPartitionsEqBEPDflagNoChangePresentNoChangeStartNoChange with bentry sh1entryaddr;
       try(rewrite HnewBEntry; simpl; reflexivity); trivial.
-    - unfold isPDT. rewrite Hs2. rewrite Hs1. simpl.
-      destruct (beqAddr newPDBlockStartAddr multiplexer) eqn:HbeqStartMult; trivial.
-      rewrite beqAddrTrue. rewrite <-beqAddrFalse in *.
-      rewrite removeDupIdentity; try(apply not_eq_sym; assumption).
-      rewrite removeDupIdentity; try(apply not_eq_sym; assumption).
-      unfold consistency in *; unfold consistency1 in *; intuition.
     - unfold sh1entryAddr in *. rewrite HlookupBlocks2. rewrite HlookupBlocks0 in *. assumption.
     - simpl. destruct (beqAddr idBlock sh1entryaddr) eqn:HbeqBlockSh1.
       {
@@ -1605,9 +1599,6 @@ intro. eapply bindRev.
       }
       rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; try(apply not_eq_sym; assumption).
       reflexivity.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs2s1. rewrite HgetPartsEqs1s0.
-      unfold consistency in *; unfold consistency1 in *; intuition.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
   assert(StructurePointerIsKS s3).
   { (* BEGIN StructurePointerIsKS s3 *)
@@ -1699,9 +1690,6 @@ intro. eapply bindRev.
   {
     rewrite <-HgetPartsEqs1s0. rewrite <-HgetPartsEqs2s1. rewrite <-HgetPartsEqs3s2. rewrite Hs.
     apply getPartitionsEqPDT with pdentry; trivial.
-    - unfold noDupPartitionTree. rewrite HgetPartsEqs3s2. rewrite HgetPartsEqs2s1. rewrite HgetPartsEqs1s0.
-      unfold consistency in *; unfold consistency1 in *; intuition.
-    - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
   }
 
   assert(nullAddrExists s).
@@ -2711,11 +2699,6 @@ intro. eapply bindRev.
       rewrite Hs3. destruct Hsh1 as [sh1entry [sh1entryaddr (HlookupSh1 & HPDChild & Hsh1)]].
       apply getChildrenEqBEPDflagNoChangePresentNoChange with bentry sh1entryaddr;
         try(rewrite HnewBEntry; simpl; reflexivity); trivial.
-      - unfold isPDT. rewrite Hs2. rewrite Hs1. simpl. rewrite HbeqStartPart.
-        rewrite beqAddrTrue. rewrite <-beqAddrFalse in *. rewrite HgetPartsEqs1s0 in *.
-        rewrite removeDupIdentity; try(apply not_eq_sym; assumption).
-        rewrite removeDupIdentity; try(apply not_eq_sym; assumption). apply partitionsArePDT; trivial;
-          unfold consistency in *; unfold consistency1 in *; intuition.
       - unfold sh1entryAddr in *. rewrite HlookupBlocks2. rewrite HlookupBlocks0 in *. assumption.
       - simpl. destruct (beqAddr idBlock sh1entryaddr) eqn:HbeqBlockSh1.
         {
@@ -3276,7 +3259,6 @@ intro. eapply bindRev.
         + intro Heq. subst part. rewrite Hs in HlookupParts. simpl in *. rewrite beqAddrTrue in HlookupParts.
           injection HlookupParts as HpdentriesEq. subst p0. split. reflexivity. rewrite HlookupCurrs3 in *.
           injection HlookupParts3 as HpdentriesEq. subst p. reflexivity.
-      - assumption.
     }
     assert(HparentsLists2: isParentsList s2 parentsList part).
     {

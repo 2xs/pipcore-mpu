@@ -678,7 +678,6 @@ assert(partitionTreeIsTree newS).
         destruct HparentIsPart as ([parentEntry HlookupParent] & _). exists parentEntry. exists parentEntry.
         exists p. split; trivial. split; trivial. split; trivial. split; trivial.
         split; intro Heq; try(exfalso; congruence). reflexivity.
-    - intuition.
   }
   specialize(Hcons0 child pdparent parentsList HbeqChildRoot HchildIsPart HparentIsParents0 HparentsLists0).
   assumption.

@@ -406,8 +406,6 @@ eapply bindRev.
          rewrite removeDupIdentity; intuition.
       -- unfold getPartitions.
          apply getPartitionsAuxEqPDT with entry; trivial.
-         ++ unfold consistency in *; unfold consistency1 in *; intuition.
-         ++ unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
       -- apply getChildrenEqPDT with entry; intuition.
       -- apply getConfigBlocksEqPDT with entry; intuition.
       -- apply getConfigPaddrEqPDT with entry; intuition.
@@ -420,7 +418,6 @@ eapply bindRev.
       -- apply getConfigBlocksEqPDT with entry; intuition.
       -- apply getConfigPaddrEqPDT with entry; intuition.
       -- apply getPartitionsEqPDT with entry; trivial.
-         unfold consistency in *; unfold consistency1 in *; intuition.
       -- apply getChildrenEqPDT with entry; intuition.
       -- apply getMappedBlocksEqPDT with entry; intuition.
       -- apply getAccessibleMappedBlocksEqPDT with entry; intuition.
@@ -842,8 +839,6 @@ eapply bindRev.
         assert(HgetPartitionspdEq1 : getPartitions multiplexer s = getPartitions multiplexer s0).
         {
           rewrite <-HsEq. apply getPartitionsEqPDT with pdentry; trivial.
-          - unfold consistency in *; unfold consistency1 in *; intuition.
-          - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
         }
         rewrite HgetPartitionspdEq1. intuition.
         (* END currentPartitionInPartitionsList s *)
@@ -4623,8 +4618,6 @@ eapply bindRev.
          rewrite removeDupIdentity; intuition.
       -- unfold getPartitions.
          apply getPartitionsAuxEqPDT with entry; trivial.
-         ++ unfold consistency1 in *; intuition.
-         ++ unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
       -- apply getChildrenEqPDT with entry; intuition.
       -- apply getConfigBlocksEqPDT with entry; intuition.
       -- apply getConfigPaddrEqPDT with entry; intuition.
@@ -4636,7 +4629,7 @@ eapply bindRev.
       -- apply getMappedPaddrEqPDT with entry; intuition.
       -- apply getConfigBlocksEqPDT with entry; intuition.
       -- apply getConfigPaddrEqPDT with entry; intuition.
-      -- apply getPartitionsEqPDT with entry; trivial; unfold consistency1 in *; intuition.
+      -- apply getPartitionsEqPDT with entry; trivial.
       -- apply getChildrenEqPDT with entry; intuition.
       -- apply getMappedBlocksEqPDT with entry; intuition.
       -- apply getAccessibleMappedBlocksEqPDT with entry; intuition.
@@ -5056,8 +5049,6 @@ eapply bindRev.
         assert(HgetPartitionspdEq1 : getPartitions multiplexer s = getPartitions multiplexer s0).
         {
           rewrite <-HsEq. apply getPartitionsEqPDT with pdentry; trivial.
-          - unfold consistency1 in *; intuition.
-          - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
         }
         rewrite HgetPartitionspdEq1. intuition.
         (* END currentPartitionInPartitionsList s *)

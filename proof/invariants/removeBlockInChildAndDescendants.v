@@ -19677,7 +19677,7 @@ intro isBlockCut. destruct isBlockCut.
         {
           rewrite Hs.
           apply IL.getPartitionsEqBEPDflagNoChangePresentNoChangeStartNoChange with bentry1 sh1entryaddr; trivial;
-            try(rewrite HnewB; reflexivity). 1,2,5,6: unfold cons1Tmp in *; intuition.
+            try(rewrite HnewB; reflexivity). 3: unfold cons1Tmp in *; intuition.
           - unfold sh1entryAddr. rewrite HlookupBPEq. assumption.
           - simpl. destruct (beqAddr blockToRemoveInCurrPartAddr sh1entryaddr) eqn:HbeqBlockPSh1.
             {
@@ -19686,7 +19686,6 @@ intro isBlockCut. destruct isBlockCut.
               destruct v; congruence.
             }
             rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; try(apply not_eq_sym); trivial.
-          - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
         }
         assert(HgetKSEq: forall part, getKSEntries part s = getKSEntries part s1).
         {
@@ -20935,7 +20934,6 @@ intro isBlockCut. destruct isBlockCut.
               destruct v; try(exfalso; congruence). specialize(HparentOfPart child p HlookupChildBis).
               destruct HparentOfPart as (HparentIsPart & _). specialize(HparentIsPart HbeqChildRoot). subst pdparent.
               destruct HparentIsPart. assumption.
-            - unfold cons1Tmp in *; intuition.
           }
           specialize(Hcons0 child pdparent parentsList HbeqChildRoot HchildIsPart HparentIsParent HparentsLists1).
           assumption.

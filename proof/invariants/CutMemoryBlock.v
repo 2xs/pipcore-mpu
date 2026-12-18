@@ -941,7 +941,7 @@ case_eq PDChildAddrIsNull.
     }
     rewrite HgetPartsEq. assert(HgetPartsEqs0sInit: getPartitions multiplexer s0 = getPartitions multiplexer sInit).
     {
-      revert HisBuilt. apply getPartitionsEqBuiltWithWriteAccFalse; trivial; only 1-6: (unfold consistency in *;
+      revert HisBuilt. apply getPartitionsEqBuiltWithWriteAccFalse; trivial; only 1-4: (unfold consistency in *;
         unfold consistency1 in *); intuition.
     }
     rewrite HgetPartsEqs0sInit. intuition.
@@ -3972,7 +3972,6 @@ case_eq PDChildAddrIsNull.
           destruct HparentOfPart as (HparentIsPart & _). specialize(HparentIsPart HchildNotRoot).
           destruct HparentIsPart. rewrite HchildIsChilds1. assumption.
         - assumption.
-        - unfold insertConsist in *; intuition.
       }
       unfold partitionTreeIsTree in Hcons0. apply Hcons0 with pdparent; assumption.
       (* END partitionTreeIsTree *)
@@ -7387,9 +7386,7 @@ case_eq PDChildAddrIsNull.
       destruct blockToShareEnabled.
       - assert(Htriv: is_true true) by auto. specialize(Henabled Htriv).
         destruct Henabled as [pdentrys (Hs & _)]. rewrite Hs.
-        rewrite getPartitionsEqPDT with (pdentry0:=pdentryCurrs2); trivial;
-          only 1-2: (unfold consistency1 in *; intuition). unfold getPartitions.
-        replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+        rewrite getPartitionsEqPDT with (pdentry0:=pdentryCurrs2); trivial.
       - assert(Htriv: ~is_true false) by (unfold is_true; auto). specialize(HnotEnabled Htriv). subst s. reflexivity.
     }
     rewrite <-HgetPartsEqss2 in HcurrIsPart.
@@ -7538,7 +7535,6 @@ case_eq PDChildAddrIsNull.
               - assert(HtrivTrue: is_true true) by (unfold is_true; reflexivity). specialize(Henabled HtrivTrue).
                 destruct Henabled as [pdentryCurrs (Hs & Henabled)]. rewrite Hs.
                 apply getPartitionsEqPDT with pdentryCurrs2; trivial.
-                1-3: unfold consistency1 in *; intuition.
               - assert(HtrivF: ~is_true false) by (unfold is_true; auto). specialize(HnotEnabled HtrivF). subst s.
                 reflexivity.
             }
@@ -7546,7 +7542,7 @@ case_eq PDChildAddrIsNull.
             { rewrite H84. simpl. reflexivity. }
             rewrite HcurrEq. apply getPartitionsEqBEPDflagNoChangePresentNoChangeStartNoChange with bentryShare
                 (CPaddr (blockToShareInCurrPartAddr + sh1offset)); trivial.
-            1,2,7,8: unfold insertConsist in *; intuition.
+            5: unfold insertConsist in *; intuition.
             apply lookupSh1EntryAddr with bentryShare. assumption.
             unfold sh1entryPDflag in *. rewrite Hs2 in *. simpl in *.
             destruct (beqAddr blockToShareInCurrPartAddr (CPaddr (blockToShareInCurrPartAddr + sh1offset)))
@@ -7560,7 +7556,6 @@ case_eq PDChildAddrIsNull.
             simpl. unfold CBlock. assert(cutAddr <= maxIdx) by (rewrite maxIdxEqualMaxAddr; apply Hp).
             destruct (Compare_dec.le_dec (cutAddr - startAddr (blockrange bentryShare)) maxIdx); try(lia).
             simpl. reflexivity.
-            unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
           }
           rewrite <-Hss1. assumption.
         }
@@ -8339,7 +8334,6 @@ case_eq PDChildAddrIsNull.
       assert(HgetPartsEqss2: getPartitions multiplexer s = getPartitions multiplexer s2).
       {
         rewrite Hs. apply getPartitionsEqPDT with pdentryCurrs2; trivial.
-        1-3: unfold consistency1 in *; intuition.
       }
       rewrite HgetPartsEqss2 in *. assert(HgetMappedBEqss2: getMappedBlocks part s = getMappedBlocks part s2).
       {
@@ -9869,14 +9863,13 @@ case_eq PDChildAddrIsNull.
           - assert(HtrivTrue: is_true true) by (unfold is_true; reflexivity). specialize(Henabled HtrivTrue).
             destruct Henabled as [pdentryCurrs (Hs3 & Henabled)]. rewrite Hs3.
             apply getPartitionsEqPDT with pdentryCurrs2; trivial.
-            1-3: unfold consistency1 in *; intuition.
           - assert(HtrivFalse: ~is_true false) by (unfold is_true; intro Hcontra; congruence).
             specialize(HnotEnabled HtrivFalse). subst s3. reflexivity.
         }
         rewrite Hss3. rewrite Hs3s2. rewrite Hs2.
         apply getPartitionsEqBEPDflagNoChangePresentNoChangeStartNoChange with bentryShares0
             (CPaddr (blockToShareInCurrPartAddr + sh1offset)); trivial.
-        1,2,7,8: unfold insertConsist in *; intuition.
+        5: unfold insertConsist in *; intuition.
         apply lookupSh1EntryAddr with bentryShares0. assumption.
         unfold sh1entryPDflag in *. rewrite Hs2 in *. simpl in *.
         destruct (beqAddr blockToShareInCurrPartAddr (CPaddr (blockToShareInCurrPartAddr + sh1offset)))
@@ -9890,7 +9883,6 @@ case_eq PDChildAddrIsNull.
         simpl. unfold CBlock. assert(cutAddr <= maxIdx) by (rewrite maxIdxEqualMaxAddr; apply Hp).
         destruct (Compare_dec.le_dec (cutAddr - startAddr (blockrange bentryShares0)) maxIdx); try(lia).
         simpl. reflexivity.
-        unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
       }
       assert(HpartIsChild: In part (getChildren (parent pdentryPart) s1)).
       {
@@ -10861,8 +10853,6 @@ case_eq PDChildAddrIsNull.
     destruct newSubEnabled.
     - specialize(HnewEnabled HtrivTrue). destruct HnewEnabled as [pdentryCurrs (Hs & HnewEnabled)].
       rewrite Hs. apply getPartitionsEqPDT with pdentryCurrs5; trivial.
-      1-2: unfold consistency1 in *; intuition.
-      unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
     - specialize(HnewNotEnabled HtrivFalse). subst s. reflexivity.
   }
 
@@ -10882,8 +10872,6 @@ case_eq PDChildAddrIsNull.
       destruct blockToShareEnabled.
       - specialize(HblockEnabled HtrivTrue). destruct HblockEnabled as [pdentryCurrs3 (Hs3 & HblockEnabled)].
         rewrite Hs3. apply getPartitionsEqPDT with pdentryCurrs2; trivial.
-        1-2: unfold consistency1 in *; intuition.
-        unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
       - specialize(HblockNotEnabled HtrivFalse). subst s3. reflexivity.
     }
     assert(HgetPartsCurrEqs4s3: getPartitions multiplexer s4 = getPartitions multiplexer s3).

@@ -1020,7 +1020,6 @@ assert(HcurrEq: currentPartition s = currentPartition s0).
 assert(HgetPartsEqs1: getPartitions multiplexer s1 = getPartitions multiplexer s0).
 {
   rewrite Hs1. apply getPartitionsEqPDT with pdentry; trivial. rewrite Hpdentry1. reflexivity.
-  1,2,3: unfold cons1Free in *; intuition.
 }
 assert(HlookupSh1Eqs1s0: lookup (CPaddr (blockToFree + sh1offset)) (memory s1) beqAddr
   = lookup (CPaddr (blockToFree + sh1offset)) (memory s0) beqAddr).
@@ -1474,9 +1473,7 @@ assert(HstructIsKSs5: StructurePointerIsKS s5).
 assert(HgetPartsEqs6: getPartitions multiplexer s6 = getPartitions multiplexer s0).
 {
   rewrite <-HgetPartsEqs5. rewrite Hs6. apply getPartitionsEqPDT with pdentry1; trivial.
-  - rewrite Hpdentry2. reflexivity.
-  - unfold noDupPartitionTree. rewrite HgetPartsEqs5. unfold cons1Free in *; intuition.
-  - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+  rewrite Hpdentry2. reflexivity.
 }
 assert(HlookupParts6: lookup pd (memory s6) beqAddr = Some (PDT pdentry2)).
 { rewrite Hs6. simpl. rewrite beqAddrTrue. reflexivity. }
@@ -1539,9 +1536,7 @@ assert(HPDTIfPDFlag: PDTIfPDFlag s6).
 assert(HgetPartsEqs: getPartitions multiplexer s = getPartitions multiplexer s0).
 {
   rewrite <-HgetPartsEqs6. rewrite Hs. apply getPartitionsEqPDT with pdentry2; trivial.
-  - rewrite Hpdentry3. reflexivity.
-  - unfold noDupPartitionTree. rewrite HgetPartsEqs6. unfold cons1Free in *; intuition.
-  - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
+  rewrite Hpdentry3. reflexivity.
 }
 assert(HblockIsNotFree: ~isFreeSlot blockToFree s0).
 {
@@ -2273,7 +2268,7 @@ assert(HparentsListEqss0: forall pdparent parentsList, isParentsList s parentsLi
   }
   destruct HpropsOr as [HparentIsPDT | Hres]; trivial. apply isPDTLookupEq in HparentIsPDT.
   destruct HparentIsPDT as [parentEntry HlookupParent].
-  apply isParentsListEqPDTSameParent with pd pdentry1 s1; trivial. 2: unfold cons1Free in *; intuition.
+  apply isParentsListEqPDTSameParent with pd pdentry1 s1; trivial.
   rewrite Hs1. rewrite Hs1 in HlookupParent. simpl in *. destruct (beqAddr pd pdparent) eqn:HbeqParts.
   - rewrite <-DTL.beqAddrTrue in HbeqParts. subst pdparent. exists pdentry. exists pdentry1. exists pdentry.
     rewrite Hpdentry1. intuition.

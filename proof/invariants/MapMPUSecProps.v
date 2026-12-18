@@ -201,8 +201,6 @@ assert(HparentEq : getPartitions multiplexer s = getPartitions multiplexer s0).
         apply Hlinks1sIfMapped in Htrue.
         destruct Htrue as [pdentry (Hs & (Hlookups & (Hpdentry & HnbFreeSlots)))].
         rewrite Hs. apply getPartitionsEqPDT with entry1; trivial.
-        * unfold consistency in *; unfold consistency1 in *; intuition.
-        * subst globalIdPD. unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
       + (* is_mapped = false *)
         assert(Htrue: ~ is_true false) by (unfold is_true; intro Hcontra; congruence).
         apply Hlinks1sIfNotMapped in Htrue. subst s. reflexivity.
@@ -216,8 +214,6 @@ assert(HparentEq : getPartitions multiplexer s = getPartitions multiplexer s0).
   rewrite HparentEq. destruct Hlinks0s1 as [Heqs0s1 | Hlinks0s1]; try(subst; intuition).
   destruct Hlinks0s1 as [MPURegionNb0 Hs1]. rewrite Hs1.
   apply getPartitionsEqPDT with entry0; intuition.
-  - unfold consistency in *; unfold consistency1 in *; intuition.
-  - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
 }
 rewrite HparentEq in *.
 
@@ -226,8 +222,6 @@ assert(HPartitionsEqs1s0: getPartitions multiplexer s1 = getPartitions multiplex
   destruct Hlinks0s1 as [Heqs0s1 | Hlinks0s1]; try(subst; intuition).
   destruct Hlinks0s1 as [MPURegionNb0 Hs1]. rewrite Hs1.
   apply getPartitionsEqPDT with entry0; intuition.
-  - unfold consistency in *; unfold consistency1 in *; intuition.
-  - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
 }
 
 assert(HChildrenEqs1s0: forall partition, getChildren partition s1 = getChildren partition s0).
@@ -498,8 +492,6 @@ assert(HparentEqs1 : getPartitions multiplexer s = getPartitions multiplexer s1)
       apply Hlinks1sIfMapped in Htrue.
       destruct Htrue as [pdentry (Hs & (Hlookups & (Hpdentry & HnbFreeSlots)))].
       rewrite Hs. apply getPartitionsEqPDT with entry1; trivial.
-      * unfold consistency in *; unfold consistency1 in *; intuition.
-      * subst globalIdPD. unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
     + (* is_mapped = false *)
       assert(Htrue: ~ is_true false) by (unfold is_true; intro Hcontra; congruence).
       apply Hlinks1sIfNotMapped in Htrue. subst s. reflexivity.
@@ -555,8 +547,6 @@ assert(HparentEq : getPartitions multiplexer s = getPartitions multiplexer s0).
   rewrite HparentEqs1. destruct Hlinks0s1 as [Heqs0s1 | Hlinks0s1]; try(subst; intuition).
   destruct Hlinks0s1 as [MPURegionNb0 Hs1]. rewrite Hs1.
   apply getPartitionsEqPDT with entry0; intuition.
-  - unfold consistency in *; unfold consistency1 in *; intuition.
-  - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
 }
 rewrite HparentEq in *.
 
@@ -713,8 +703,6 @@ assert(HparentEqs1 : getPartitions multiplexer s = getPartitions multiplexer s1)
       apply Hlinks1sIfMapped in Htrue.
       destruct Htrue as [pdentry (Hs & (Hlookups & (Hpdentry & HnbFreeSlots)))].
       rewrite Hs. apply getPartitionsEqPDT with entry1; trivial.
-      * unfold consistency in *; unfold consistency1 in *; intuition.
-      * unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
     + (* is_mapped = false *)
       assert(Htrue: ~ is_true false) by (unfold is_true; intro Hcontra; congruence).
       apply Hlinks1sIfNotMapped in Htrue. subst s. reflexivity.
@@ -730,8 +718,6 @@ assert(HparentEq : getPartitions multiplexer s = getPartitions multiplexer s0).
   rewrite HparentEqs1. destruct Hlinks0s1 as [Heqs0s1 | Hlinks0s1]; try(subst; intuition).
   destruct Hlinks0s1 as [MPURegionNb0 Hs1]. rewrite Hs1.
   apply getPartitionsEqPDT with entry0; intuition.
-  - unfold consistency in *; unfold consistency1 in *; intuition.
-  - unfold getPartitions. replace (maxAddr+2) with (S (maxAddr+1)); try(lia). simpl. auto.
 }
 rewrite HparentEq in *.
 assert(HChildrenEqs1s0: forall partition, getChildren partition s1 = getChildren partition s0).
