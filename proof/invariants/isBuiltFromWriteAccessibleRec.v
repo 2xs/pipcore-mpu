@@ -5659,6 +5659,37 @@ apply getConfigPaddrEqPDT with pdentry1; trivial.
   rewrite <-beqAddrFalse in *. rewrite removeDupIdentity in *; auto.
 Qed.
 
+Lemma getConfigPaddrEqIsBuiltRec part s0 s statesList parentsList buildPart startaddr endaddr flag:
+isPDT part s0
+-> isBuiltFromWriteAccessibleRec s0 s statesList parentsList buildPart startaddr endaddr flag
+-> getConfigPaddr part s = getConfigPaddr part s0.
+Proof.
+revert s0 parentsList buildPart. induction statesList; simpl; intros s0 parentsList buildPart HpartIsPart HisBuilt;
+  try(destruct HisBuilt; subst s; reflexivity).
+destruct HisBuilt as [pdAddr (newPdEntriesList & (HparentsList & (realMPU & (pdentry0 & pdentry1 &
+                      (blockInParentPartitionAddr & (bentry & (newBentry & (s1 & (Hs1 & (HpropsOr
+                       & (HnewB & (HlookupBlocks0 & HlookupBlocks1 & HPFlag & HblockStart & HblockEnd & HpdIsPart &
+                        HblockIsMapped & HlookupParentsInit & HlookupParents1 & HlookupAncestorsInit &
+                         HlookupAncestors1 & Hancestor & HbaseNotRoot & HisBuilt))))))))))))].
+assert(HconfigEq: getConfigPaddr part a = getConfigPaddr part s0).
+{
+  revert Hs1. apply getConfigPaddrEqIsBuilt with pdAddr pdentry1
+    (MAL.removeBlockFromPhysicalMPUAux blockInParentPartitionAddr realMPU); trivial.
+  - unfold isBE. rewrite HlookupBlocks0. trivial.
+  - destruct HpropsOr as [Heq | (Ha & _)]; auto.
+}
+rewrite <-HconfigEq. revert HisBuilt. apply IHstatesList. assert(isPDT part s1).
+{
+  unfold isPDT in *. rewrite Hs1. simpl. destruct (beqAddr blockInParentPartitionAddr part) eqn:HbeqBlockPart.
+  {
+    rewrite <-DTL.beqAddrTrue in HbeqBlockPart. subst part. rewrite HlookupBlocks0 in *. congruence.
+  }
+  rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; auto.
+}
+destruct HpropsOr as [Heq | (Ha & _)]; subst a; trivial. unfold isPDT. simpl.
+destruct (beqAddr pdAddr part) eqn:HbeqParts; trivial. rewrite <-beqAddrFalse in *. rewrite removeDupIdentity; auto.
+Qed.
+
 Lemma sharedBlockNoPDflagNoLocIsKernPreservedIsBuilt s s1 s0 pdAddr pdentry1 blockInParentPartitionAddr bentry newMPU
 flag:
 sharedBlockNoPDflagNoLocIsKern s0
